@@ -35,7 +35,18 @@
           :class="[clickable ? 'clickable' : '', clsOf(row)]"
           @click="clickable ? $emit('row-click', row) : null"
         >
-          <td v-for="c in columns" :key="c.key" :class="[c.num ? 'num' : '', tdClassOf(c, row)]">
+          <!--
+            data-label 是给手机看的：窄屏把表格拆成卡片后，
+            每个值前面要有个「姓名 / 开考 / 得分」这样的标签，
+            不然一堆孤立数字谁也看不懂。
+            操作列 label 是空串，data-label 也就空着 —— 正好，按钮不需要标签。
+          -->
+          <td
+            v-for="c in columns"
+            :key="c.key"
+            :class="[c.num ? 'num' : '', tdClassOf(c, row)]"
+            :data-label="c.label || ''"
+          >
             <!-- 优先用 #cell-<key>；没有就落到通用的 #cell（动态列用它）；再没有就取 row[key] -->
             <slot :name="'cell-' + c.key" :row="row" :index="i" :column="c">
               <slot name="cell" :row="row" :index="i" :column="c">{{ textOf(c, row) }}</slot>

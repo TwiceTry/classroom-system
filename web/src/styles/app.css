@@ -2256,4 +2256,92 @@ td.num.bad {
   .split {
     grid-template-columns: 1fr !important;
   }
+
+  /*
+   * ⑥ 表格 → 卡片
+   *
+   * 教师端答卷表有 8 列（姓名/开考/作答/客观/主观/总分/计入/操作），
+   * 375px 下横向滚到第 4 列就忘了第 1 列是谁 —— 横向滚动在手机上不是解，
+   * 因为**一行的上下文被切断了**。
+   *
+   * 改成一行一张卡：thead 藏掉，每个单元格用 ::before 显示列名
+   * （data-label，见 DataTable.vue）。
+   *
+   * 纯 CSS，不动 DOM —— 桌面完全不受影响。
+   */
+  .table-wrap {
+    overflow: visible !important;
+    max-height: none !important;
+  }
+  table.grid {
+    min-width: 0 !important;
+    display: block;
+  }
+  table.grid thead {
+    display: none;
+  }
+  table.grid tbody {
+    display: block;
+  }
+  table.grid tr {
+    display: block;
+    margin-bottom: var(--sp-2);
+    padding: var(--sp-2) var(--sp-3);
+    border: 1px solid var(--line);
+    border-radius: var(--r-md);
+    background: var(--card);
+  }
+  table.grid tr.clickable:active {
+    background: var(--bg-sub);
+  }
+  /* 空状态那一行不是数据，别画成卡片 */
+  table.grid tr:has(td.empty) {
+    border: 0;
+    padding: 0;
+    margin: 0;
+  }
+  table.grid td {
+    display: flex;
+    align-items: baseline;
+    gap: var(--sp-2);
+    width: auto !important;
+    padding: 3px 0;
+    border: 0;
+    white-space: normal;
+    text-align: left;
+  }
+  table.grid td::before {
+    content: attr(data-label);
+    flex: 0 0 60px;
+    color: var(--dim);
+    font-size: var(--fs-sm);
+  }
+  /*
+   * 数字列（num）在表格里是右对齐的 —— 一列数字对齐好看。
+   * 但卡片里每行只有「标签 + 一个值」，右对齐会把值推到右边、
+   * 和上面「姓名 崔皓杰」的左对齐排法错开，看着像两列不同的东西。
+   */
+  table.grid td.num {
+    text-align: left !important;
+  }
+  /* 表格里空单元格显示成「—」，卡片里也一样，别留一片空白让人以为渲染坏了 */
+  table.grid td:empty::after {
+    content: '—';
+    color: var(--dim);
+  }
+  /* 没有列名的（操作列按钮）不显示标签，内容靠右 */
+  table.grid td[data-label=''] {
+    justify-content: flex-end;
+    padding-top: var(--sp-2);
+  }
+  table.grid td[data-label='']::before {
+    display: none;
+  }
+  /* 直接写在模板里的 <table class="grid">（不走 DataTable）没有 data-label，
+     只在第一个格子上兜底成卡片标题，其余照常排 —— 至少不会横向溢出 */
+  table.grid td:not([data-label]):first-child {
+    font-size: var(--fs-lg);
+    font-weight: 600;
+    padding-bottom: var(--sp-1);
+  }
 }
