@@ -239,7 +239,12 @@
           <span :title="'学号 ' + (row.sid || '—')">{{ row.name || row.sid }}</span>
         </template>
         <template #cell-answered="{ row }">{{ row.answered }} / {{ row.itemCount }}</template>
-        <template #cell-total="{ row }"><b>{{ row.total === null ? '—' : row.total }}</b></template>
+        <!-- 主观题没判完时 graded.total 只等于客观分，说「待判」别说过得去 -->
+        <template #cell-total="{ row }">
+          <b v-if="row.pending" class="dim" :title="row.pending + ' 道主观题还没判'">待判</b>
+          <b v-else-if="row.total === null || row.total === undefined">—</b>
+          <b v-else>{{ row.total }}</b>
+        </template>
         <template #cell-score="{ row }">
           <span :class="{ ok: row.score !== null }">{{ row.score === null ? '—' : row.score }}</span>
         </template>

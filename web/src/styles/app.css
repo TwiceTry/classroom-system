@@ -2030,11 +2030,23 @@ td.num.bad {
   font-weight: 600;
 }
 
+/*
+ * 目录里的「补充资料」分组标题。
+ *
+ * Lecture.vue 里 .sep 是一条 1px 的分隔线（width: 1px; height: 18px），
+ * 但模板又往同一个 div 里放了四个字 —— 于是文字被压在一个 1px 宽的盒子里，
+ * 一个字都看不见。这里把宽度放开，它就是个标题行；高度也交给内容。
+ */
 .lesson-list .sep {
+  width: auto !important;
+  height: auto !important;
+  background: none !important;
   margin: var(--sp-2) var(--sp-2) var(--sp-1);
   font-size: var(--fs-xs);
   letter-spacing: 0.6px;
   color: #a3a9b0;
+  padding-top: var(--sp-2);
+  border-top: 1px solid var(--line-soft);
 }
 
 @media (max-width: 860px) {
@@ -2134,7 +2146,45 @@ td.num.bad {
    */
   .pagehead .tool-fs { display: none !important; }
   /* 页签/胶囊这类小东西，也别小到点不中 */
-  .hwpill { min-height: 34px; }
+  .hwpill,
+  .pill { min-height: 34px; }
+
+  /*
+   * 文件树里的小按钮（新建 + / 删除 / 眼睛）。
+   * 桌面 20px 见方够用（鼠标精度高），手机上点不中 —— 而且它们挨得很近，
+   * 一不小心删错文件。
+   */
+  .files .o,
+  .files .addbtn,
+  .files .del,
+  .files .eye {
+    min-width: 32px;
+    min-height: 32px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  /*
+   * 考核方案里的开关（v-model 的 checkbox 伪装成滑块）。
+   * 原生 checkbox 13px，点起来像在做微雕。
+   */
+  .switch input[type='checkbox'],
+  .tog input[type='checkbox'] {
+    min-width: 34px;
+    min-height: 22px;
+  }
+  /*
+   * 考题选项的圆点 / 方框。
+   * 浏览器默认 13px —— 手机上点它得瞄一下，而且看不出「选没选中」。
+   * 20px 是能一眼看出状态、又不会把选项撑太高的尺寸。
+   */
+  .opts input[type='radio'],
+  .opts input[type='checkbox'] {
+    width: 20px;
+    height: 20px;
+    flex: none;
+  }
   /*
    * 零散的纯图标小按钮（列表里的折叠箭头、预览眼睛、「看名单」这类链接）。
    * 它们没有统一的类名，只能在窄屏按尺寸兜一遍 —— 22px 的方块手指点不中，
@@ -2148,10 +2198,20 @@ td.num.bad {
     min-height: 32px;
   }
 
-  /* ③ 输入框防缩放 */
+  /* ③ 输入框：字号 16px 防 iOS 缩放，高度也得跟上 */
   .input,
   .select,
-  .textarea { font-size: 16px; }
+  .textarea {
+    font-size: 16px;
+    min-height: 38px;
+  }
+  /* 行内的小输入框（限时 N 分钟、分数格）不占满行，但也不能只有 28px */
+  .pickbar input,
+  .pickbar select,
+  .gradebox input {
+    min-height: 34px !important;
+    height: 34px !important;
+  }
 
   /*
    * ④ 页头：标题一行，按钮一行（可横滑），高度从 136px 压到 96px 级

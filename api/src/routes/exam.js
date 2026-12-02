@@ -402,6 +402,18 @@ export default async function examRoutes(app) {
               ? st.paper.sections.reduce((n, sec) => n + (sec.questions || []).length, 0)
               : 0,
           autoScore: st && st.graded ? st.graded.autoScore : null,
+          /*
+           * 卷面总分。原来 **根本没给这个字段** —— 前端读 row.total 是 undefined，
+           * 「总分」那格永远空着，看着像没判分。
+           *
+           * 同时给 pending：主观题还没判时 graded.total 只等于客观分，
+           * 直接显示会让人以为那就是最终得分。有 pending 就显示「待判」。
+           */
+          total: st && st.graded ? st.graded.total : null,
+          pending:
+            st && st.graded && st.graded.items
+              ? st.graded.items.filter((x) => x.pending).length
+              : 0,
           })
           }),
           /*
