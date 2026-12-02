@@ -16,38 +16,55 @@
           class="tag ok"
           :title="'老师正在同步这一课：' + (followFile || '') + '（只读，老师结束后恢复你自己的代码）'"
         >同步中</span>
-        <select v-if="!fixedDir" v-model="dir" class="select" :disabled="following" :title="following ? '老师正在同步，这一节不能自己换' : ''" @change="loadDir">
-          <option v-for="e in examples" :key="e.dir" :value="e.dir">{{ e.title }}</option>
-        </select>
-        <select v-if="pages.length" v-model="page" class="select" :disabled="following" :title="following ? '老师正在同步，预览页跟着老师' : ''" @change="onPageChange">
-          <option v-for="p in pages" :key="p" :value="p">{{ p }}</option>
-        </select>
-        <button
-          v-if="canSync && !readonly"
-          class="btn mini"
-          :class="{ on: syncOn }"
-          :disabled="!bundle || !syncClassId"
-          :title="syncTitle"
-          @click="toggleSync"
-        >
-          {{ syncOn ? '停止同步' : '同步代码' }}
-        </button>
-        <!-- 只有「代码练习」这个页签传了 content-dir：在这里能整目录导出/导入示例 -->
-        <DirIO v-if="contentDir" :dir="contentDir" :label="title" />
-        <button class="btn mini" :disabled="!bundle" title="Ctrl+S" @click="run">▶ 运行</button>
-        <button v-if="!readonly" class="btn mini" :disabled="!dirtyCount" @click="resetAll">↺ 还原{{ dirtyCount ? '（' + dirtyCount + '）' : '' }}</button>
-        <label class="check"><input v-model="autoRun" type="checkbox" /> 自动运行</label>
         <!--
-          原来这里有一组 A− / A+，改字号只影响编辑器。
-          现在字号是全站的、控件由 PageHead 内置（再放一组就重复了），
-          这里删掉；Ctrl+滚轮仍然能调（走 usePgEditor 的 onFontDelta）。
+          工具栏分三层：
+            tb-core    「运行」—— 永远露在最外面（改完就想看效果）
+            tb-more    目录 / 页面 / 同步 / 导入导出 / 还原 / 自动运行 / 排版 / 隐藏代码
+                       手机上收进「⋯」，桌面全展开
+            slot       「提交」这类调用方动作 —— **不跟着收**，
+                       交作业是主任务，不能藏
         -->
-        <button class="btn mini" :title="layout === 'row' ? '改成上下排列' : '改成左右排列'" @click="toggleLayout">
-          {{ layout === 'row' ? '上下排' : '左右排' }}
+        <button class="btn mini tb-run" :disabled="!bundle" title="Ctrl+S" @click="run">▶ 运行</button>
+
+        <div class="tb-more" :class="{ open: moreOpen }">
+          <select v-if="!fixedDir" v-model="dir" class="select" :disabled="following" :title="following ? '老师正在同步，这一节不能自己换' : ''" @change="loadDir">
+            <option v-for="e in examples" :key="e.dir" :value="e.dir">{{ e.title }}</option>
+          </select>
+          <select v-if="pages.length" v-model="page" class="select" :disabled="following" :title="following ? '老师正在同步，预览页跟着老师' : ''" @change="onPageChange">
+            <option v-for="p in pages" :key="p" :value="p">{{ p }}</option>
+          </select>
+          <button
+            v-if="canSync && !readonly"
+            class="btn mini"
+            :class="{ on: syncOn }"
+            :disabled="!bundle || !syncClassId"
+            :title="syncTitle"
+            @click="toggleSync"
+          >
+            {{ syncOn ? '停止同步' : '同步代码' }}
+          </button>
+          <!-- 只有「代码练习」这个页签传了 content-dir：在这里能整目录导出/导入示例 -->
+          <DirIO v-if="contentDir" :dir="contentDir" :label="title" />
+          <button v-if="!readonly" class="btn mini" :disabled="!dirtyCount" @click="resetAll">↺ 还原{{ dirtyCount ? '（' + dirtyCount + '）' : '' }}</button>
+          <label class="check"><input v-model="autoRun" type="checkbox" /> 自动运行</label>
+          <!--
+            原来这里有一组 A− / A+，改字号只影响编辑器。
+            现在字号是全站的、控件由 PageHead 内置（再放一组就重复了），
+            这里删掉；Ctrl+滚轮仍然能调（走 usePgEditor 的 onFontDelta）。
+          -->
+          <button class="btn mini" :title="layout === 'row' ? '改成上下排列' : '改成左右排列'" @click="toggleLayout">
+            {{ layout === 'row' ? '上下排' : '左右排' }}
+          </button>
+          <button class="btn mini" :title="codeHidden ? '把代码块放回来' : '只看渲染结果'" @click="toggleCode">
+            {{ codeHidden ? '显示代码' : '隐藏代码' }}
+          </button>
+        </div>
+
+        <!-- 窄屏才出现：把 tb-more 展开/收起 -->
+        <button class="btn mini tb-toggle" :class="{ on: moreOpen }" title="更多工具" @click="moreOpen = !moreOpen">
+          {{ moreOpen ? '收起' : '⋯' }}
         </button>
-        <button class="btn mini" :title="codeHidden ? '把代码块放回来' : '只看渲染结果'" @click="toggleCode">
-          {{ codeHidden ? '显示代码' : '隐藏代码' }}
-        </button>
+
         <!-- files = 改过的文件；all-files = 整份（交作业要整份，老师才能跑起来看渲染） -->
         <slot name="actions" :dirty-count="dirtyCount" :files="editedFiles" :all-files="allFiles" :bundle="bundle" />
       </template>
@@ -217,6 +234,14 @@ const page = ref('')
 const activeFile = ref('')
 const edits = reactive({})
 const autoRun = ref(true)
+/**
+ * 窄屏下「更多工具」是否展开。
+ *
+ * 工具栏在手机上有九个按钮，全摆出来会把页头撑到 170px（占屏高 21%），
+ * 编辑器只剩一条缝。窄屏只留「运行」和调用方的「提交」，
+ * 其余收进这里；桌面这个值没人看（tb-toggle 本身 display:none）。
+ */
+const moreOpen = ref(false)
 const error = ref('')
 const running = ref(false)
 const closed = reactive({})
@@ -821,6 +846,39 @@ defineExpose({ editedFiles, allFiles, dirtyCount, bundle, run, resetAll, resetTo
 </script>
 
 <style scoped>
+/* ---------------- 工具栏：桌面全展开，窄屏只留「运行 / 提交」 ---------------- */
+.tb-toggle {
+  display: none;
+}
+.tb-more {
+  display: contents;
+}
+
+/*
+ * 手机：九个按钮收进「⋯」。
+ * 桌面上 .tb-more 是 display:contents —— 不生成盒子，
+ * 里面的按钮和「运行」在 PageHead 的同一个 flex 行里排，看起来完全一样。
+ */
+@media (max-width: 720px) {
+  .tb-toggle {
+    display: inline-flex;
+  }
+  .tb-more {
+    display: none;
+    flex-wrap: wrap;
+    gap: var(--sp-2);
+    width: 100%;
+    padding-top: var(--sp-2);
+    border-top: 1px solid var(--line-soft);
+  }
+  .tb-more.open {
+    display: flex;
+  }
+  .tb-more .select {
+    max-width: 100%;
+  }
+}
+
 /* 学生端正跟随老师代码时的一行提示（醒目但不挡编辑区） */
 .syncbar {
   display: flex;

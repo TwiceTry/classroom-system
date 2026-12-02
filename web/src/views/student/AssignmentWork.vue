@@ -28,6 +28,13 @@
       <template #sub>
         <!-- 状态用 state（后端四个值），和列表页一致 -->
         <span class="tag" :class="state.tone">{{ state.text }}</span>
+        <!--
+          老师的作业说明。
+          原来只有「进不来」的锁定页显示它 —— 真正在写代码的人反而看不到，
+          得退回列表瞄一眼再进来。这里补上，单行截断 + title 看全：
+          页头右边已经排了运行/还原/排版/提交一整排按钮，不能让说明把它挤爆。
+        -->
+        <span v-if="a.note" class="sub-rest note-line" :title="a.note">{{ a.note }}</span>
         <span v-if="subText" class="sub-rest">{{ subText }}</span>
       </template>
 
@@ -451,6 +458,16 @@ async function peek(s) {
 </script>
 
 <style scoped>
+
+/* 作业说明：单行截断，鼠标停上去看全（页头右边还有一整排按钮） */
+.note-line {
+  max-width: 42ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #4a5560;
+}
+
 /*
  * 高度链必须接通，否则工作台整个失效。
  *

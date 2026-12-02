@@ -2093,3 +2093,74 @@ td.num.bad {
     padding: var(--sp-3) var(--sp-3) var(--sp-6);
   }
 }
+
+
+/* ============================ 手机（<= 720px）============================
+ * 不是「在手机上也像电脑那样排」—— 375px 放不下三栏。
+ * 只保证四件事：
+ *   ① 不横向溢出（表格自己滚，别把整页撑宽）
+ *   ② 手指点得准（可点区域别小于 34px）
+ *   ③ 输入框 16px（小于这个，iOS 一聚焦就把页面放大，输完还得手动缩回）
+ *   ④ 页头允许换行，不把标题挤成一列字
+ */
+@media (max-width: 720px) {
+  /* ① 表格横向滚动 */
+  .table-wrap {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  table.grid { min-width: 560px; }
+
+  /*
+   * ② 触控尺寸
+   *
+   * 必须改 **height** 不是 min-height —— .btn 本来就用 height 定死高度
+   * （见上面 --h-ctl-lg / --h-ctl 那段注释：高度定死、padding 归零、靠 flex 居中），
+   * 有了 height，min-height 就是废的，按了没反应。
+   *
+   * 必须 `!important` —— 各页的 <style scoped> 会把选择器编译成
+   * `.btn.mini[data-v-xxxx]`（三个类），特异性高于这条全局规则，
+   * 不加就会被"页内样式"压回去。窄屏触控尺寸是硬需求，值得一次 !important。
+   * 手指点得准的下限约 36px；主按钮给 40。
+   */
+  .btn { height: 40px !important; padding-left: 14px; padding-right: 14px; }
+  .btn.mini { height: 34px !important; padding-left: 10px; padding-right: 10px; }
+  /* 页头那几个图标按钮（刷新 / 全屏 / 回顶），原来 28px 见方，手指够不着 */
+  .pagehead .tool-ico { width: 34px !important; height: 34px !important; }
+  /*
+   * 窄屏把「字号 A− 15 A+」藏掉：
+   * 手机上这组占着一整行宽度，而调字号本来就有系统级手势（双指缩放），
+   * 页面自己再放一组是重复。留出地方给「运行 / 提交」。
+   */
+  .pagehead .tool-fs { display: none !important; }
+  /* 页签/胶囊这类小东西，也别小到点不中 */
+  .hwpill { min-height: 34px; }
+  /*
+   * 零散的纯图标小按钮（列表里的折叠箭头、预览眼睛、「看名单」这类链接）。
+   * 它们没有统一的类名，只能在窄屏按尺寸兜一遍 —— 22px 的方块手指点不中，
+   * 而且旁边就是别的按钮，很容易误触。
+   */
+  .fold,
+  .eye,
+  .linkish,
+  .misstoggle {
+    min-width: 32px;
+    min-height: 32px;
+  }
+
+  /* ③ 输入框防缩放 */
+  .input,
+  .select,
+  .textarea { font-size: 16px; }
+
+  /* ④ 页头换行，按钮别把标题挤没 */
+  .pagehead {
+    flex-wrap: wrap;
+    row-gap: var(--sp-2);
+  }
+  .pagehead .right { flex-wrap: wrap; }
+  .pagehead h2 { font-size: 18px; }
+
+  /* 内容区留白收一档，窄屏上那点边距很值钱 */
+  .content { padding: var(--sp-3); }
+}
