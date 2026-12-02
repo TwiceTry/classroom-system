@@ -352,6 +352,28 @@ async function onLogout() {
 </script>
 
 <style scoped>
+/*
+ * 窄屏：10 个节次小格在这里没有意义。
+ *
+ * 它原本是「一眼看到今天是第几节」的，桌面上一整排 10 格很好看；
+ * 但 375px 宽度下它会被 flex 压到 71px，十格自动折成两行，
+ * 把顶部导航撑高一倍，还把「讲义 / 代码练习」挤到边上去。
+ *
+ * 手机上留**当前这一节**就够（知道现在第几节），其余的看不到也不影响 ——
+ * 真要查课表，教师端有课表页。
+ */
+@media (max-width: 720px) {
+  .periods .pd {
+    display: none;
+  }
+  .periods .pd.on {
+    display: inline-flex;
+  }
+  /* 不在任何一节课里时（课间 / 放学后），整块自然塌成 0 高，不留空档 */
+  .periods {
+    min-height: 0;
+  }
+}
 /* 菜单项右边的「学生端可见」小眼睛：平时淡、悬停变深，收起时（.off）一直是虚的 */
 .eye {
   flex: 0 0 auto;

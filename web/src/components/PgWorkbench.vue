@@ -24,6 +24,16 @@
             slot       「提交」这类调用方动作 —— **不跟着收**，
                        交作业是主任务，不能藏
         -->
+        <!-- 窄屏才有：把文件树当抽屉拉出来（选完文件自动收起） -->
+        <button
+          class="btn mini tb-files"
+          :class="{ on: showFiles }"
+          :title="showFiles ? '收起文件列表' : '打开文件列表'"
+          @click="showFiles = !showFiles"
+        >
+          {{ showFiles ? '收起' : '文件' }}
+        </button>
+
         <button class="btn mini tb-run" :disabled="!bundle" title="Ctrl+S" @click="run">▶ 运行</button>
 
         <div class="tb-more" :class="{ open: moreOpen }">
@@ -86,7 +96,7 @@
 
       <div v-if="!bundle" class="card empty">正在读取示例清单…</div>
 
-      <div v-else class="work" :class="['dir-' + layout, { nocode: codeHidden }]">
+      <div v-else class="work" :class="['dir-' + layout, { nocode: codeHidden, 'show-files': showFiles }]">
         <PgFileTree
           :dir-label="dirLabel"
           :tree="tree"
@@ -242,6 +252,13 @@ const autoRun = ref(true)
  * 其余收进这里；桌面这个值没人看（tb-toggle 本身 display:none）。
  */
 const moreOpen = ref(false)
+/**
+ * 窄屏下文件树抽屉是否展开。
+ *
+ * 手机上没有空间让文件树常驻（100px 宽会吃掉代码区四分之一），
+ * 改成点「文件」滑出、选完自动收起。桌面这个值没人看（.tb-files 是 display:none）。
+ */
+const showFiles = ref(false)
 const error = ref('')
 const running = ref(false)
 const closed = reactive({})
@@ -739,6 +756,8 @@ function openGroup(g) {
 
 function openFile(p) {
   if (following.value) return // 老师同步期间：文件跟着老师走
+  /* 窄屏：点完文件就把抽屉收起来，否则会一直盖着代码 */
+  showFiles.value = false
   activeFile.value = p
   if (isPagePath(p)) {
     page.value = p
@@ -853,6 +872,63 @@ defineExpose({ editedFiles, allFiles, dirtyCount, bundle, run, resetAll, resetTo
 .tb-more {
   display: contents;
 }
+/* 「文件」按钮：只在窄屏出现（桌面文件树一直摆着，不需要开关） */
+.tb-files {
+  display: none;
+}
+
+/* ---------------- 窄屏：三栏改单栏 ---------------- */
+/*
+ * 375px 放不下「文件树 100 + 代码 + 预览」三栏，代码每行只剩八到十个字符，
+ * 等于看不见。窄屏改成：
+ *
+ *   文件树  收成抽屉 —— 点「文件」滑出，盖在上面，选完自动收起
+ *   代码/预览  二选一，用「隐藏代码 / 显示代码」那个按钮切（复用 codeHidden）
+ *
+ * 桌面完全不变：三块并排，拖拽条照样能拖。
+ */
+@media (max-width: 720px) {
+  .work {
+    position: relative;
+  }
+
+  /* 文件树：默认不占位 */
+  .work > .files {
+    display: none;
+  }
+  .work.show-files > .files {
+    display: flex;
+    position: absolute;
+    inset: 0;
+    z-index: 20;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: var(--r-md);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.16);
+    overflow: auto;
+  }
+
+  /* 拖拽条在单栏下没有意义（没有"另一边"可拖） */
+  .work .stack > .pg-split {
+    display: none !important;
+  }
+
+  /* 代码可见时把预览藏掉。注意不要给 .editor 加 !important ——
+     它靠 v-show 写内联 display:none，我们加了反而会把隐藏的代码顶回来 */
+  .work:not(.nocode) .stack > *:not(.editor):not(.pg-split) {
+    display: none;
+  }
+
+  /* 单栏里那一块占满整个栈 */
+  .work .stack > * {
+    flex: 1 1 100% !important;
+    min-height: 0;
+  }
+  /* 但拖拽条刚刚被 display:none 了，别给它 flex */
+  .work .stack > .pg-split {
+    flex: 0 0 0 !important;
+  }
+}
 
 /*
  * 手机：九个按钮收进「⋯」。
@@ -860,7 +936,8 @@ defineExpose({ editedFiles, allFiles, dirtyCount, bundle, run, resetAll, resetTo
  * 里面的按钮和「运行」在 PageHead 的同一个 flex 行里排，看起来完全一样。
  */
 @media (max-width: 720px) {
-  .tb-toggle {
+  .tb-toggle,
+  .tb-files {
     display: inline-flex;
   }
   .tb-more {
