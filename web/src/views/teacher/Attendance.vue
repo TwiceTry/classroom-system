@@ -1018,6 +1018,25 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
+/*
+ * 下拉面板在手机上改成「inline 展开」，不用绝对定位。
+ *
+ * 它挂在一个 overflow:auto 的工作区里（ws-main / content.ws），
+ * 绝对定位的面板一展开就被切掉左边一半 —— 只剩几个字，还和下面的
+ * 筛选条叠在一起。改成文档流里的块，撑开一点高度，但完整可见。
+ */
+@media (max-width: 720px) {
+  .menu-body {
+    position: static !important;
+    margin-top: 6px;
+    width: auto !important;
+    min-width: 0 !important;
+    box-shadow: none;
+    border: 1px solid var(--line-soft);
+    border-radius: var(--r-md);
+  }
+}
+
 /* ---------------- 随机点名弹层 ---------------- */
 .drawbox {
   max-width: 560px;

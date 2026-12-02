@@ -940,6 +940,46 @@ async function runPreview() {
 </script>
 
 <style scoped>
+/*
+ * .ellip 在 flex 行里必须能缩。
+ * 它自带 width:100%（为了单行省略号），进了 flex 行就变成「先占满一行」，
+ * 后面的 tag 只能往外挤 —— 于是 itop 撑到 478px，整张卡 530px，右边被裁。
+ */
+@media (max-width: 720px) {
+  .itop .ellip,
+  .isub .ellip {
+    width: auto;
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  /* 兜底：任何卡片都不许超出内容区 */
+  .card.list,
+  .items,
+  .items > li {
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+}
+
+/* 窄屏：卡片与考核项不要超出屏幕宽度 */
+@media (max-width: 720px) {
+  .card.list,
+  .items,
+  .items > li {
+    max-width: 100%;
+    min-width: 0;
+  }
+  .card-head {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+  .itop,
+  .isub {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+}
+
 /* 当前课程条：和考勤 / 互动 / 班级管理那条 bar 一个样子 */
 .course-bar {
   display: flex;
@@ -1092,7 +1132,15 @@ async function runPreview() {
 
 @media (max-width: 1080px) {
   .editor {
-    grid-template-columns: 1fr;
+    /*
+     * 必须写 minmax(0, 1fr)，不能只写 1fr。
+     *
+     * grid 里 1fr 的隐式 min-width 是 auto —— 意思是「不小于内容的 min-content」。
+     * 卡片里那个 .ellip（width:100%）把 min-content 撑到几十个字宽，
+     * 于是这一列被顶到 530px，右边直接被裁掉。
+     * minmax(0, ...) 才允许它缩到比内容还窄（内容自己省略号 / 换行）。
+     */
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 

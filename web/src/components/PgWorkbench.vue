@@ -865,6 +865,18 @@ defineExpose({ editedFiles, allFiles, dirtyCount, bundle, run, resetAll, resetTo
 </script>
 
 <style scoped>
+/* 工具条展开时，穿透到 PageHead 的按钮区让它换行（否则收起按钮跑到屏外） */
+@media (max-width: 720px) {
+  :deep(.pagehead .right) {
+    flex-wrap: wrap;
+  }
+  :deep(.pagehead .right) > * {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 100%;
+  }
+}
+
 /* ---------------- 工具栏：桌面全展开，窄屏只留「运行 / 提交」 ---------------- */
 .tb-toggle {
   display: none;
@@ -940,19 +952,43 @@ defineExpose({ editedFiles, allFiles, dirtyCount, bundle, run, resetAll, resetTo
   .tb-files {
     display: inline-flex;
   }
+  /*
+   * 工具展开条：**独占一行**，里面的东西能缩。
+   *
+   * 原来只给了 width: 100%，但它在一个 overflow-x: auto 的 flex 行里，
+   * 子元素（目录下拉、页面下拉、同步、导入导出…）不肯缩，
+   * 整条被撑到 **1227px** —— 于是「收起」按钮跑到屏幕外，再也关不掉。
+   *
+   * 现在：自己 flex-basis 100% 强制换行，每个子项 max-width 100% 可缩，
+   * 换不下就再折一行。高度会变，但至少关得掉。
+   */
   .tb-more {
     display: none;
     flex-wrap: wrap;
     gap: var(--sp-2);
+    flex: 1 1 100%;
     width: 100%;
+    max-width: 100%;
     padding-top: var(--sp-2);
     border-top: 1px solid var(--line-soft);
   }
   .tb-more.open {
     display: flex;
   }
-  .tb-more .select {
+  .tb-more > * {
+    flex: 0 1 auto;
+    min-width: 0;
     max-width: 100%;
+  }
+  /* 下拉框里是「第09课-组件基础」这种长名字，给个上限免得自己就撑满一行 */
+  .tb-more .select {
+    max-width: calc(100vw - 110px);
+  }
+  /* 运行 / ⋯ / 提交这一行的按钮也不许被挤出屏幕 */
+  .tb-toggle,
+  .tb-files,
+  .tb-run {
+    flex: none;
   }
 }
 

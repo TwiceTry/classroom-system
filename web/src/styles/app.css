@@ -2331,6 +2331,16 @@ td.num.bad {
     gap: var(--sp-2);
   }
   /*
+   * 编辑器工具栏展开时，让按钮区**允许换行**。
+   *
+   * 上面那条 nowrap 是为了「按钮多时横滑」——但工作台展开的 tb-more
+   * 是一条 1200px 的横条，nowrap 下它不换行、不收缩，
+   * 直接把「收起」按钮推到屏幕外，工具条关都关不掉。
+   */
+  .pagehead .right:has(.tb-more.open) {
+    flex-wrap: wrap;
+  }
+  /*
    * 通用工具区（字号 / 刷新 / 全屏 / 回顶）在手机上整块藏掉：
    *   · 全屏、回顶 —— 手机上本来就在全屏、本来就在顶部
    *   · 字号 —— 系统有双指缩放
@@ -2385,9 +2395,69 @@ td.num.bad {
     display: none;
   }
 
-  /* 正文自己滚，不再被压成一条缝 */
+  /*
+   * 正文别被压成一条缝，但**也不要裁剪浮层**。
+   *
+   * 考勤页的「显示 · 网格」是个 <details>，面板是绝对定位往下展开的。
+   * ws-main 原来是 overflow: auto —— 面板一开就被切掉左边一半，
+   * 只剩「排序 [?号 ▾]」几个字，还和下面的筛选条叠在一起。
+   *
+   * 改成 visible：面板能溢出到外面；滚动交给外层 .content.ws（上面已设 auto）。
+   */
   .content.ws .ws-main {
-    overflow: auto;
+    overflow: visible;
+    min-width: 0;
+  }
+  /*
+   * 考勤 / 互动 / 班级管理用的是 `ws fixed-top` ——
+   * 那边有一条 `.content.ws.fixed-top .ws-main { overflow: hidden }`（四个类），
+   * 特异性高于上面那条（三个类），不加这一条压不住。
+   * 它裁剪的正是「显示 · 网格」那个 <details> 展开的面板。
+   */
+  .content.ws.fixed-top .ws-main {
+    overflow: visible;
+  }
+  /*
+   * 方案页每个考核项的第一行是「名称 + 一堆小按钮」的 flex，
+   * 不给换行就把整张卡撑到 496px（屏幕只有 375）。
+   *
+   * 这里的 !important 是被逼的：.ellip 自带 width:100%（全局，为了单行省略号），
+   * 进了 flex 行就变成「先占满一行」，后面的 tag 只能往外挤。
+   * 而且这几条要在各页 scoped 样式之上生效，普通写法压不住。
+   */
+  .card.list .itop,
+  .card.list .isub {
+    flex-wrap: wrap !important;
+    row-gap: 4px;
+  }
+  .card.list .itop .ellip,
+  .card.list .isub .ellip,
+  .items .ellip {
+    width: auto !important;
+    flex: 1 1 0 !important;
+    min-width: 0 !important;
+  }
+  /* 兜底：卡片、列表、列表项都不许超出内容区 */
+  .card.list,
+  .card.list .items,
+  .card.list .items > li {
+    max-width: 100% !important;
+    min-width: 0 !important;
+    box-sizing: border-box;
+  }
+
+  /*
+   * ⑧ 卡片头部：标题 + 按钮挤不下时换行
+   *
+   * 考核方案那张「考核项 · 5 合计 100/100」的卡片，头部是
+   * 「标题 + 一堆小按钮」的一行 flex，375px 挤不下就把整张卡撑到 530px ——
+   * 右边直接被裁掉（截图里卡片只有左边三分之二）。
+   */
+  .card-head {
+    flex-wrap: wrap;
+    row-gap: var(--sp-2);
+  }
+  .card-head > * {
     min-width: 0;
   }
 
