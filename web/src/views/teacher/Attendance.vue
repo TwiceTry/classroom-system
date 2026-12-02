@@ -1018,6 +1018,32 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
+/* 「网格 / 列表」那组按钮：容器被我改成 flex-wrap 后，高度变了但还裁着内容 */
+@media (max-width: 720px) {
+  .menu-body .seg {
+    overflow: visible;
+    height: auto;
+    max-width: 100%;
+  }
+}
+
+/* menu-body 里的控件也不许超出屏幕（排序下拉 118px + 文字会顶出去） */
+@media (max-width: 720px) {
+  .menu-body {
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+  .menu-body .select,
+  .menu-body .field,
+  .menu-body .field.inline {
+    max-width: 100%;
+    min-width: 0;
+  }
+  .menu-body .seg {
+    flex-wrap: wrap;
+  }
+}
+
 /*
  * 下拉面板在手机上改成「inline 展开」，不用绝对定位。
  *

@@ -2368,6 +2368,15 @@ td.num.bad {
    * 为什么左栏保留而不是删：讲义要靠它换节，考勤要靠它点学生 ——
    * 它是导航不是装饰。限高 148px 是「能露出三四个条目」和「正文别太窄」的折中。
    */
+  /*
+   * 三栏塌单栏。注意 overflow 不只给 has-left / has-right ——
+   * 日志页是纯单栏（没有左右栏），它不在上面那三个选择器里，
+   * 于是仍然继承 .content.ws 的 overflow: hidden，
+   * 27000px 高的日志被裁到只剩一屏，滚都滚不动。
+   */
+  .content.ws {
+    overflow: auto;
+  }
   .content.ws.has-left,
   .content.ws.has-right,
   .content.ws.has-left.has-right {
@@ -2404,18 +2413,47 @@ td.num.bad {
    *
    * 改成 visible：面板能溢出到外面；滚动交给外层 .content.ws（上面已设 auto）。
    */
+  /*
+   * 主内容区**必须自己滚**。
+   *
+   * 上一版为了修考勤下拉被裁，把这里改成了 overflow: visible ——
+   * 结果讲义（18000px）、日志（27000px）的长内容全都滚不动，
+   * 下半截直接消失。那是拿一个问题换了一堆问题。
+   *
+   * 现在下拉面板已经改成 inline 展开（见 Attendance.vue），
+   * 它在文档流里，不需要祖先 visible；而 ws-main 必须能滚。
+   *
+   * fixed-top 那条（四个类）特异性更高，单独覆盖一次 ——
+   * 窄屏上「顶栏固定、下面滚」意义不大，整块一起滚更自然。
+   */
+  /*
+   * !important 是被逼的：
+   * `.content.ws.has-right:not(.has-left):not(.fixed-top) .ws-main`
+   * 是六个类的选择器（方案页正是这种），普通写法压不住，
+   * 结果 1756px 高的内容滚不动。
+   */
   .content.ws .ws-main {
-    overflow: visible;
+    overflow: auto !important;
     min-width: 0;
   }
+
   /*
-   * 考勤 / 互动 / 班级管理用的是 `ws fixed-top` ——
-   * 那边有一条 `.content.ws.fixed-top .ws-main { overflow: hidden }`（四个类），
-   * 特异性高于上面那条（三个类），不加这一条压不住。
-   * 它裁剪的正是「显示 · 网格」那个 <details> 展开的面板。
+   * fixed-top（考勤 / 班级管理 / 互动）的结构是
+   *   .ws-main > [固定 bar] + .scroll-body（真正滚的那层）
+   * 所以这里要**反过来**：ws-main 不滚（visible，不然固定 bar 会跟着跑），
+   * 让 .scroll-body 滚。
+   *
+   * 上一版把 scroll-body 也改成 visible 了，结果 2252px / 22694px 的名单
+   * 全部溢出、滚不动 —— 那是把「滚哪儿」搞反了。
    */
   .content.ws.fixed-top .ws-main {
-    overflow: visible;
+    overflow: visible !important;
+    min-width: 0;
+  }
+  .content.ws.fixed-top .ws-main > .scroll-body {
+    overflow: auto;
+    min-height: 0;
+    -webkit-overflow-scrolling: touch;
   }
   /*
    * 方案页每个考核项的第一行是「名称 + 一堆小按钮」的 flex，
@@ -2459,6 +2497,45 @@ td.num.bad {
   }
   .card-head > * {
     min-width: 0;
+  }
+
+  /*
+   * ⑨ 内容块不许比容器宽 —— 宽了就自己滚
+   *
+   * 讲义 / 课程材料正文是 markdown 渲染的，里面常有宽表格、长代码行。
+   * 它们的 min-content 会把 .card、.ws-main 一路撑宽（实测超出 94～137px），
+   * 页面右边被裁掉。
+   *
+   * 这里给三层都锁 max-width，再让「最内层的内容块」自己横向滚 ——
+   * 该滚的滚，别把整页撑破。
+   */
+  .ws-main,
+  .ws-main > *,
+  .card {
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+  .md,
+  .md > * {
+    max-width: 100%;
+    min-width: 0;
+  }
+  /* 正文里的宽东西：表格和代码块自己横向滚 */
+  .md {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .md table,
+  .md pre {
+    max-width: 100%;
+  }
+  .md pre {
+    overflow-x: auto;
+  }
+  .md table {
+    display: block;
+    overflow-x: auto;
   }
 
   /* 旧的两栏写法（.split）也要塌 */

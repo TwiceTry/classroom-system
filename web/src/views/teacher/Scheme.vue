@@ -1252,7 +1252,7 @@ async function runPreview() {
  */
 .grid2 {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: var(--sp-3) var(--sp-4);
 }
 .grid2 + .grid2,
