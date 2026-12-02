@@ -575,8 +575,15 @@ const moduleTitle = computed(() => (moduleItem.value ? moduleItem.value.name : '
 const weightHint = computed(() => {
   const it = moduleItem.value
   if (!it) return '按每次的权重加权平均'
-  const grades = (it.grades || []).map((g) => g.name).join(' / ')
-  return '每次判 ' + (grades || '等级') + '，按每次权重加权平均，最后折算到本项 ' + it.full + ' 分'
+  /*
+   * 等级名要先过滤空的 ——
+   * 方案里 grades 有四个槽位但 name 还没填时，
+   * 直接 join(' / ') 会拼出「每次判  /  /  /  / 」，
+   * 屏幕上看着像一串斜杠，完全不知道在说什么。
+   */
+  const names = (it.grades || []).map((g) => String((g && g.name) || '').trim()).filter(Boolean)
+  const grades = names.length ? names.join(' / ') : '等级'
+  return '每次判 ' + grades + '，按每次权重加权平均，最后折算到本项 ' + it.full + ' 分'
 })
 
 const list = ref([])

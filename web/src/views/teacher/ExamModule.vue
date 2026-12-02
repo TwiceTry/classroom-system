@@ -311,8 +311,18 @@
         <template v-else-if="detail.paper">
           <div class="scorebar">
             <span>客观题 <b>{{ detail.graded ? detail.graded.autoScore : '—' }}</b></span>
-            <span>主观题
-              <input v-for="q in subjective" :key="q.id" v-model="manual[q.id]" class="input" type="number" min="0" :max="q.score" :title="q.id" style="width: 58px; margin: var(--sp-2)" />
+            <!--
+              主观题给分：一道题一个框。
+              原来只有 :title="q.id" —— 鼠标能 hover 时看得到，**手机上永远不知道
+              哪个框是哪道题**，只看到一排数字框。
+              现在框前面挂题号、后面挂满分。
+            -->
+            <span class="subj-wrap">主观题
+              <label v-for="(q, i) in subjective" :key="q.id" class="subj" :title="'第 ' + (i + 1) + ' 题，满分 ' + q.score">
+                <i>{{ i + 1 }}</i>
+                <input v-model="manual[q.id]" class="input" type="number" min="0" :max="q.score" />
+                <em>/{{ q.score }}</em>
+              </label>
             </span>
             <span>总分 <b class="total">{{ totalPreview }}</b> / {{ detail.paper.fullScore }}</span>
             <span class="spacer"></span>
@@ -1189,6 +1199,46 @@ async function saveGrade() {
 </script>
 
 <style scoped>
+
+/* 主观题给分：题号 + 分数框 + 满分，手机上也认得出哪个框是哪题 */
+.scorebar .subj-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+}
+.scorebar .subj {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.scorebar .subj i {
+  font-style: normal;
+  font-size: var(--fs-xs);
+  color: #8b95a1;
+}
+.scorebar .subj input {
+  width: 52px !important;
+  margin: 0 !important;
+  text-align: center;
+}
+.scorebar .subj em {
+  font-style: normal;
+  font-size: var(--fs-xs);
+  color: #8b95a1;
+}
+
+@media (max-width: 720px) {
+  /* 评分条在手机上换行，别把「总分 /100」挤没 */
+  .scorebar {
+    flex-wrap: wrap;
+    row-gap: var(--sp-2);
+  }
+  .scorebar input[placeholder] {
+    width: 100% !important;
+  }
+}
+
 
 /* 判分页每题的对错标记与说明 */
 b.ok   { color: var(--ok); }

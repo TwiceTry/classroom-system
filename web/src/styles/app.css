@@ -2174,6 +2174,85 @@ td.num.bad {
     min-width: 34px;
     min-height: 22px;
   }
+
+  /*
+   * ⑦ 弹窗 / 抽屉（.mask + .modal）
+   *
+   * 桌面 .mask 的 padding 是 3vh 3vw —— 375px 下 3vw 只有 11px，
+   * 弹窗几乎贴边，看着像页面本身而不是「浮在上面的一块」。
+   * 固定 12px 更稳（视口越窄 vw 越小，正是最需要留白的时候）。
+   *
+   * 另一个问题：弹窗头部是一行 flex（标题 + 若干按钮），
+   * 375px 挤不下就**把按钮文字拆行** ——
+   * 「打印答卷」变成「打印答 / 案」，「关闭」变成「关 / 闭」，
+   * 「缺勤」变成「缺 / 勤 / -1」。按钮里断字是最难看的排版事故。
+   *
+   * 现在：标题独占一行，按钮另起一行、一律 nowrap。
+   */
+  .mask {
+    padding: 12px;
+  }
+
+  .modal {
+    max-height: 92vh;
+  }
+
+  .modal-head {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    row-gap: var(--sp-2);
+    column-gap: var(--sp-2);
+  }
+  /* 弹窗里任何按钮都不许拆字 */
+  .modal .btn,
+  .modal-head .btn {
+    white-space: nowrap;
+    flex: none;
+  }
+
+  /* 底部操作条：按钮平均分宽度，手指好点 */
+  .modal-foot {
+    flex-wrap: wrap;
+    gap: var(--sp-2);
+  }
+
+  /*
+   * 弹窗里的按钮一律不许拆字，也不许被压窄。
+   *
+   * 不写 `.modal .btn` 而写 `.modal button`：各弹窗并不都用 .btn ——
+   * 随机点名用的是 rcm-btn / rcm-actions 里的一排状态按钮，
+   * 「缺勤 -1」被挤成了「缺 / 勤 / -1」三行。
+   *
+   * 允许换成两行（flex-wrap），但不许在按钮内部断字。
+   */
+  .modal button {
+    white-space: nowrap;
+    flex: none;
+  }
+  .modal .rcm-head,
+  .modal .rcm-actions {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+
+  /*
+   * 弹窗标题：**一行不换行**，太长就省略号。
+   *
+   * 不能写 width: 100% —— 那样 × 按钮会被顶到标题下面单独一行，
+   * 看着像另一个按钮而不是「关闭这个弹窗」。
+   * 也不能让 h3 换行 —— 只要允许换行，「考勤点名」就会被右侧的
+   * 「结束点名」挤成「考勤点 / 名」。
+   *
+   * 所以：标题 flex 可缩 + nowrap + 省略号，按钮 flex: none 留在右边。
+   */
+  .modal h3 {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   /*
    * 考题选项的圆点 / 方框。
    * 浏览器默认 13px —— 手机上点它得瞄一下，而且看不出「选没选中」。
