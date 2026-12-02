@@ -13,7 +13,23 @@
       <button class="skip" @click="dismissCastWatch()">先不看</button>
     </div>
 
-    <aside class="side" :class="{ collapsed }">
+    <!--
+      手机顶栏（桌面 display:none）。
+      和教师端同一套：375px 装不下六项导航，横过来必然折成两行。
+      导航改抽屉，顶栏只留 ☰ + 课程名 + 时间。
+    -->
+    <header class="mbar">
+      <button class="mburger" :title="drawer ? '收起菜单' : '打开菜单'" @click="drawer = !drawer">
+        <Icon :name="drawer ? 'close' : 'menu'" />
+      </button>
+      <b class="mtitle" :title="courseLabel">{{ courseLabel }}</b>
+      <span class="spacer"></span>
+      <span class="mclock">{{ clockLine }}</span>
+    </header>
+
+    <div v-if="drawer" class="mscrim" @click="drawer = false"></div>
+
+    <aside class="side" :class="{ collapsed: sideCollapsed, open: drawer }">
       <div class="brand">
         <span class="logo"><Icon name="logo" :size="16" /></span>
         <!-- 头部放课程（学生姓名/班级在脚部已经有了，不重复） -->
@@ -142,6 +158,32 @@ function toggleSide() {
     /* 隐私模式忽略 */
   }
 }
+
+/* ---------------- 手机：抽屉式导航（和教师端同一套） ---------------- */
+
+const drawer = ref(false)
+
+/**
+ * 窄屏判断。抽屉里永远完整展开 ——
+ * 桌面上收成图标栏是为了给讲义腾宽度，抽屉里只剩图标纯属自找麻烦。
+ */
+const isNarrow = ref(false)
+function syncNarrow() {
+  try {
+    isNarrow.value = window.innerWidth <= 720
+  } catch (e) {
+    isNarrow.value = false
+  }
+}
+const sideCollapsed = computed(() => (isNarrow.value ? false : collapsed.value))
+
+/* 点完菜单就收起，不然还挡着半屏 */
+watch(
+  () => route.path,
+  () => {
+    drawer.value = false
+  }
+)
 
 /* 折叠时脚部只剩图标，靠 title 告诉学生「现在是谁」 */
 const whoLine = computed(() => {
@@ -336,6 +378,10 @@ function onVisMessage(msg) {
 
 // 进入学生端 = 到场：开始心跳；离开这个布局（退出/关页）自动报离
 onMounted(async () => {
+  /* 窄屏判断放最前面 —— 游客也在手机上看课程材料，抽屉同样得能用 */
+  syncNarrow()
+  window.addEventListener('resize', syncNarrow)
+
   // 游客：只看看课程材料（下面那些都要登录）
   if (isGuest.value) return
   startClock()
@@ -427,6 +473,7 @@ onUnmounted(() => {
   stopClock()
   stopPresence()
   stopCastWatch()
+  window.removeEventListener('resize', syncNarrow)
 })
 
 /** 横幅上的「打开投屏页」：在应用内跳过去（同标签页，不再弹新窗口） */
@@ -642,5 +689,118 @@ function onLogin() {
   border-radius: 50%;
   background: #34d399;
   box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.18);
+}
+
+/* ============ 手机：顶栏 + 抽屉（和教师端同一套） ============ */
+.mbar {
+  display: none;
+}
+.mscrim {
+  display: none;
+}
+
+@media (max-width: 720px) {
+  .mbar {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-1);
+    height: 48px;
+    padding: 0 var(--sp-2);
+    background: var(--side-bg);
+    color: var(--side-ink);
+    position: sticky;
+    top: 0;
+    z-index: 30;
+    flex: none;
+  }
+  .mbar .mburger {
+    width: 38px;
+    height: 38px;
+    display: grid;
+    place-items: center;
+    background: transparent;
+    border: 0;
+    border-radius: var(--r-md);
+    color: inherit;
+    cursor: pointer;
+    flex: none;
+  }
+  .mbar .mburger:active {
+    background: rgba(255, 255, 255, 0.12);
+  }
+  .mbar .mtitle {
+    font-size: 15px;
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+  }
+  .mbar .spacer {
+    flex: 1;
+  }
+  .mbar .mclock {
+    font-size: var(--fs-xs);
+    color: #a3a9b0;
+    white-space: nowrap;
+    flex: none;
+  }
+
+  .mscrim {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.44);
+    z-index: 35;
+  }
+
+  /* 抽屉本体 */
+  .side {
+    position: fixed !important;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    width: 268px !important;
+    height: 100vh !important;
+    flex: none !important;
+    flex-direction: column !important;
+    align-items: stretch !important;
+    transform: translateX(-100%);
+    transition: transform 0.2s ease;
+    z-index: 40;
+    box-shadow: 2px 0 20px rgba(0, 0, 0, 0.24);
+    padding: 0 !important;
+  }
+  .side.open {
+    transform: none;
+  }
+
+  /* 抽屉里还原竖排、分组标题、脚部（学生姓名/班级/退出） */
+  .side .nav {
+    flex-direction: column !important;
+    overflow-y: auto;
+    overflow-x: hidden;
+    padding: var(--sp-2) !important;
+  }
+  .side .nav .group {
+    display: block !important;
+  }
+  .side .nav a {
+    white-space: normal !important;
+    padding: var(--sp-2) var(--sp-3) !important;
+    border-left: 3px solid transparent;
+  }
+  .side .foot {
+    display: flex !important;
+    flex-direction: column;
+    gap: var(--sp-2);
+  }
+  .side .brand {
+    padding: var(--sp-3) var(--sp-4) !important;
+    border-bottom: 1px solid var(--side-line) !important;
+  }
+  .side .brand p {
+    display: block !important;
+  }
 }
 </style>

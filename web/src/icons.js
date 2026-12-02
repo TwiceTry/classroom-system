@@ -79,6 +79,9 @@ export const ICONS = {
   logout: ['M15 4h4v16h-4', 'M11 8l-4 4 4 4M7 12h9'],
   'chevron-left': ['M15 5l-7 7 7 7'],
   'chevron-right': ['M9 5l7 7-7 7'],
+  /* 手机顶栏用：汉堡 / 关 */
+  menu: ['M4 7h16', 'M4 12h16', 'M4 17h16'],
+  close: ['M6 6l12 12', 'M18 6L6 18'],
 
   // ---------- 老名字（万一别处还在引用，保留别名） ----------
   screen: ['M3 4h18v12H3z', 'M12 16v4M8 20h8'],

@@ -2153,14 +2153,107 @@ td.num.bad {
   .select,
   .textarea { font-size: 16px; }
 
-  /* ④ 页头换行，按钮别把标题挤没 */
+  /*
+   * ④ 页头：标题一行，按钮一行（可横滑），高度从 136px 压到 96px 级
+   *
+   * 原来手机上标题和按钮挤在同一个 flex 行里，按钮多的时候折成三行：
+   * 「导出 / 导入」「新建」再一行，最后一行只剩回顶图标 —— 136px。
+   *
+   * 现在：标题独占一行（够长就不截断），按钮另起一行、**不换行只横滑**。
+   * 横滑比折行好：折行会随着按钮数量变高，横滑高度恒定。
+   */
   .pagehead {
     flex-wrap: wrap;
     row-gap: var(--sp-2);
+    padding: var(--sp-3);
   }
-  .pagehead .right { flex-wrap: wrap; }
-  .pagehead h2 { font-size: 18px; }
+  .pagehead .head-txt {
+    width: 100%;
+  }
+  .pagehead h2 {
+    font-size: 18px;
+  }
+  .pagehead .right {
+    width: 100%;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    /* 左边留一点，横滑时第一个按钮不会贴死在边缘 */
+    padding-left: 1px;
+  }
+  .pagehead .right::-webkit-scrollbar {
+    display: none;
+  }
+  .pagehead .head-page {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: var(--sp-2);
+  }
+  /*
+   * 通用工具区（字号 / 刷新 / 全屏 / 回顶）在手机上整块藏掉：
+   *   · 全屏、回顶 —— 手机上本来就在全屏、本来就在顶部
+   *   · 字号 —— 系统有双指缩放
+   *   · 刷新 —— 切页就会重取；真需要时还有下拉刷新
+   * 省下来的宽度留给各页自己的操作按钮。
+   */
+  .pagehead .head-tools {
+    display: none;
+  }
 
   /* 内容区留白收一档，窄屏上那点边距很值钱 */
   .content { padding: var(--sp-3); }
+
+  /*
+   * ⑤ 三栏工作区（PageShell body-class="ws"）→ 单栏
+   *
+   * 这是手机上最严重的一处，之前**完全没处理**：
+   *   讲义  目录 232px + 正文 minmax(0,1fr) + 状态 320px
+   *         → 375px 里正文只剩 100px 出头，每行两三个字，等于没法读
+   *   考勤  学生网格 + 流水两栏 → 网格被压成左侧一条竖线，根本点不了
+   *
+   * 现在：左栏（目录/网格）塌到顶部、限高可滚；右栏（状态/历史）让位；
+   * 正文吃满整屏宽度。
+   *
+   * 为什么左栏保留而不是删：讲义要靠它换节，考勤要靠它点学生 ——
+   * 它是导航不是装饰。限高 148px 是「能露出三四个条目」和「正文别太窄」的折中。
+   */
+  .content.ws.has-left,
+  .content.ws.has-right,
+  .content.ws.has-left.has-right {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto minmax(0, 1fr);
+    overflow: auto;
+    gap: var(--sp-2);
+  }
+
+  .content.ws .ws-left {
+    max-height: 148px;
+    overflow-y: auto;
+    overflow-x: hidden;
+    border-right: 0;
+    border-bottom: 1px solid var(--line-soft);
+    padding-bottom: var(--sp-2);
+    -webkit-overflow-scrolling: touch;
+  }
+
+  /*
+   * 右栏（状态 / 历史 / 实时流水）在手机上整块让位。
+   * 它不是主内容，也不会因为看不见而出错 —— 需要时老师换到对应的页面看。
+   */
+  .content.ws .ws-right {
+    display: none;
+  }
+
+  /* 正文自己滚，不再被压成一条缝 */
+  .content.ws .ws-main {
+    overflow: auto;
+    min-width: 0;
+  }
+
+  /* 旧的两栏写法（.split）也要塌 */
+  .split {
+    grid-template-columns: 1fr !important;
+  }
 }
