@@ -33,6 +33,7 @@ import contentEditRoutes from './routes/content-edit.js'
 import schemeEditRoutes from './routes/scheme-edit.js'
 import libraryRoutes from './routes/library.js'
 import coursepackRoutes from './routes/coursepack.js'
+import projectPreviewRoutes from './routes/projectpreview.js'
 
 export async function buildApp(opts = {}) {
   const app = Fastify({
@@ -239,6 +240,7 @@ export async function buildApp(opts = {}) {
   await app.register(schemeEditRoutes)
   await app.register(libraryRoutes)
   await app.register(coursepackRoutes)
+  await app.register(projectPreviewRoutes)
 
   /* ---------------- 前端静态资源 + SPA 回退 ---------------- */
   const hasWeb = fs.existsSync(path.join(config.webDist, 'index.html'))

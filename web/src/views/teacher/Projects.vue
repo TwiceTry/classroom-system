@@ -194,6 +194,18 @@
 
         <h4>
           附件（{{ viewing.fileCount }}）
+          <!--
+            交了 zip 就有「看效果」：后台把 zip 构建成静态页，
+            在 sandbox iframe 里直接跑（不用下载解压装依赖了）。
+          -->
+          <ProjectPreview
+            v-if="viewing.files && viewing.files.some((f) => /\.zip$/i.test(String(f)))"
+            :assignment-id="String(curId)"
+            :sub-id="String(viewing.id)"
+            :files="viewing.files"
+            :sub-title="(viewing.name || viewing.sid || '') + ' 的作品'"
+            style="margin-left: 8px"
+          />
           <button v-if="viewing.files.length > 1" class="btn mini" style="margin-left: 8px" @click="grabAll(viewing)">
             ⤓ 全部下载
           </button>
@@ -367,6 +379,8 @@ import { api, download, getCourse, getToken } from '../../api'
 import GradeBox from '../../components/GradeBox.vue'
 import { loadScheme, scheme } from '../../utils/scheme'
 import Toast from '../../components/Toast.vue'
+/* 大作业 zip 的「看效果」 */
+import ProjectPreview from '../../components/ProjectPreview.vue'
 import { clock, when } from '../../utils/time'
 import PageHead from '../../components/PageHead.vue'
 import DataTable from '../../components/DataTable.vue'

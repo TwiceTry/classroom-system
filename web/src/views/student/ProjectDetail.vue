@@ -102,6 +102,15 @@
           <b>第 {{ mine.length - i }} 次</b>
           <span class="dim mini">{{ when(s.createdAt) }}</span>
           <span class="spacer"></span>
+          <!-- 交了 zip 才有「看效果」：后台会把它构建成静态页，在 iframe 里跑给你看 -->
+          <ProjectPreview
+            v-if="s.files && s.files.some((f) => /\.zip$/i.test(String(f)))"
+            :assignment-id="String(route.params.id)"
+            :sub-id="s.id"
+            :files="s.files"
+            sub-title="我的作品"
+            style="margin-right: 8px"
+          />
           <span v-if="s.graded" class="tag ok">{{ s.score }} 分</span>
           <span v-else class="tag mute">待批</span>
         </div>
@@ -139,6 +148,8 @@ import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { api, download } from '../../api'
 import Toast from '../../components/Toast.vue'
+/* 大作业 zip 的「看效果」 */
+import ProjectPreview from '../../components/ProjectPreview.vue'
 import { when } from '../../utils/time'
 import PageHead from '../../components/PageHead.vue'
 import CardHead from '../../components/CardHead.vue'

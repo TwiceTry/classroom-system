@@ -18,6 +18,8 @@ import * as repo from '../lib/repo.js'
 import * as store from '../lib/submitstore.js'
 import * as starter from '../lib/starter.js'
 import * as assignlib from '../lib/assignlib.js'
+/* 大作业 zip 的构建（提交后预览） */
+import * as buildLib from '../lib/build.js'
 import * as scheme from '../lib/scheme.js'
 import { withCourseScheme } from '../lib/scheme.js'
 /*
@@ -621,6 +623,15 @@ export default async function assignmentRoutes(app) {
     // 起手代码（data/assignments/<作业id>/code/）也要清，否则会攒一堆没人认领的目录
     starter.removeStarter(a.id)
 
+    /* 大作业的构建产物（data/builds/<提交id>）跟着删 —— 不然删完作业还堆着 dist */
+    for (const s of subs) {
+      try {
+        buildLib.buildStore.clear(s.id)
+      } catch (e) {
+        /* 清不掉也不该让删除失败 */
+      }
+    }
+
     // 机试还要清试卷源文件 + 纸质卷目录（不然 data/exams 里会一直堆）
     if (a.kind === 'paper') {
       try {
@@ -884,6 +895,12 @@ export default async function assignmentRoutes(app) {
     const dir = store.dirOf(a.kind, sub.classId, sub.sid, a.id)
     try {
       fs.rmSync(dir, { recursive: true, force: true })
+    } catch (e) {
+      /* 忽略 */
+    }
+    /* 这份提交的构建产物也删掉（data/builds/<提交id>） */
+    try {
+      buildLib.buildStore.clear(sub.id)
     } catch (e) {
       /* 忽略 */
     }
@@ -1236,6 +1253,23 @@ export default async function assignmentRoutes(app) {
       } else {
         sub = repo.insertSubmission(Object.assign({ id: uid('s'), assignmentId: a.id, createdAt: new Date().toISOString() }, payload))
       }
+
+      /*
+       * 大作业交了 zip → 后台排队构建一次，好了就能看效果。
+       *
+       * · 不阻塞提交：排上队就返回，构建在 worker 线程里跑
+       * · 构建失败不影响这次提交本身（zip 照收，只是没有「看效果」）
+       * · 覆盖式提交时先清掉上一次的构建产物（提交 id 不变，旧 dist 会串味）
+       */
+      if (a.kind === 'project' && (sub.files || []).some((f) => /\.zip$/i.test(String(f)))) {
+        try {
+          buildLib.buildStore.clear(sub.id)
+          buildLib.requestBuild(sub)
+        } catch (e) {
+          /* 排队失败也不该让提交失败 */
+        }
+      }
+
       reply.status(201)
       return { submission: subView(sub), files: written }
     },
