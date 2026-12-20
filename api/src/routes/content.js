@@ -123,7 +123,11 @@ export default async function contentRoutes(app) {
       }
       items.push({ dir, files, bytes })
     }
-    return { courseId: course.id, courseName: course.name, root: path.relative(repo.dbPath().replace(/teach\.db$/, ''), root), dirs: items }
+    /*
+     * 不再返回 root（服务器上的相对路径）——
+     * 前端从没用过这个字段，留着只是把目录结构告诉调用者。
+     */
+    return { courseId: course.id, courseName: course.name, dirs: items }
   })
 
   /** 列一层目录：?dir=lecture&path=lecture/第01课 */

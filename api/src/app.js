@@ -213,6 +213,29 @@ export async function buildApp(opts = {}) {
   })
 
   /*
+   * L-02：全局安全响应头。
+   *
+   * 只加**不改变行为**的两条：
+   *   · nosniff        —— 不让浏览器把 text/plain 猜成 HTML/JS（防上传文件被当页面执行）
+   *   · Referrer-Policy —— 跳出去时别把带 ?t= / 令牌的 URL 漏给第三方
+   *
+   * 没加 X-Frame-Options / 强 CSP：
+   *   · 系统里预览 iframe 是同源、投屏页也是同源，SAMEORIGIN 本可加，
+   *     但未来可能被别的页面嵌入（比如课程站点）—— 强加容易踩坑，先只做无副作用的。
+   *   · SPA 的 index.html 里有内联脚本（3 处），严格 CSP 会直接把它打挂；
+   *     要上 CSP 得先把内联脚本迁出去，是单独一项。
+   */
+  app.addHook('onSend', async (req, reply, payload) => {
+    try {
+      if (!reply.getHeader('X-Content-Type-Options')) reply.header('X-Content-Type-Options', 'nosniff')
+      if (!reply.getHeader('Referrer-Policy')) reply.header('Referrer-Policy', 'no-referrer')
+    } catch (e) {
+      /* 加头失败不影响响应 */
+    }
+    return payload
+  })
+
+  /*
    * 登录插件：启动时扫一遍 auth-providers/。
    * 加载失败只记日志、跳过那个插件 —— 某人写错一个文件不该让整套登录挂掉。
    */

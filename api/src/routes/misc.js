@@ -94,7 +94,7 @@ export default async function miscRoutes(app) {
     role: 'api',
     version: PKG.version,
     runtime: 'fastify + sqlite',
-    node: process.version,
+    /* 不再报 Node 版本（信息泄露 / 指纹）—— L-03 */
     uptimeSec: Math.round((Date.now() - START) / 1000),
     db: path.basename(repo.dbPath()),
   }))

@@ -293,6 +293,18 @@ export default async function authRoutes(app) {
           // 只说「没入班」，不提是哪个系统验证过的 —— 学生不需要知道这层
           throw unauthorized('这个账号还没有加入本课程班级，请联系老师')
         }
+
+        /*
+         * M-01：老师手动禁用是按**名册学号**记的（setManual(sid)），
+         * 而上面第 0 步查的是**输入账号**（kg 账号可能带前缀，如 WP2515230114）——
+         * 对不上就查不到禁用记录。
+         *
+         * 现在认出真实学号了，按学号再查一次；被禁用的一律拦下。
+         */
+        const mbBySid = fails.check(sid)
+        if (mbBySid.blocked && mbBySid.why === 'manual') {
+          throw unauthorized('这个账号已被老师禁止登录，请联系老师')
+        }
       } else {
         /*
          * 走插件。
@@ -311,6 +323,21 @@ export default async function authRoutes(app) {
          * 但插件化之后，"不是 kg" 不等于 "就是 local" —— 可能还有第三个、第四个插件。
          * 这一个参数决定了新插件能不能跑起来。
          */
+        /*
+         * M-03：本地模式（学号+姓名）也要有失败计数与熔断。
+         * 原来 `login-fails` 只在青果分支 bump ——
+         * 知道学号和姓名的外人可以无限次试，还能从不同错误文案里枚举姓名。
+         */
+        const lfLocal = await import('../lib/login-fails.js')
+        const blockedLocal = lfLocal.check(sid)
+        if (blockedLocal.blocked) {
+          if (blockedLocal.why === 'manual') throw unauthorized('这个账号已被老师禁止登录，请联系老师')
+          const hours = Math.max(1, Math.round(blockedLocal.remainMs / 3600000))
+          throw unauthorized(
+            '这个账号今天输错次数过多，已暂时禁止登录。约 ' + hours + ' 小时后自动恢复，也可以联系老师立即解锁'
+          )
+        }
+
         const p = providerFor(mode, getStudentAuth().provider || 'local')
         if (!p) throw unauthorized('登录服务还没配好，请联系老师')
 
@@ -327,7 +354,22 @@ export default async function authRoutes(app) {
           (o) => errlog.write(Object.assign({ kind: 'auth-plugin', plugin: p.key, sid }, o || {}))
         )
 
-        if (r.outcome !== 'ok') throw unauthorized(r.message || '登录失败，请重试')
+        if (r.outcome !== 'ok') {
+          /* 只有凭证类失败计数（平台挂了之类不算学生的错）—— 这里插件返回非 ok 都按失败计 */
+          const st = lfLocal.bump(sid, 0, sid)
+          if (st.justBlocked) {
+            throw unauthorized(
+              '这个账号已连续输错 ' +
+                lfLocal.BLOCK_AFTER +
+                ' 次。为保证账号安全，本系统暂时禁止登录，明天会自动恢复，也可以联系老师解锁'
+            )
+          }
+          /* 文案统一成「学号或姓名不正确」，不区分「学号不在名册」与「姓名对不上」以免枚举 */
+          throw unauthorized('学号或姓名不正确，请检查后再试')
+        }
+
+        /* 登录成功 → 清掉失败计数 */
+        lfLocal.clear(sid)
       }
 
       const cls = repo.findClassBySid(sid)
@@ -604,14 +646,20 @@ export default async function authRoutes(app) {
    */
   app.get('/api/settings/student-auth/creds', { preHandler: requireAuth('teacher') }, async (req, reply) => {
     reply.header('Cache-Control', 'no-store, must-revalidate')
-    const classId = String(req.query.classId || '')
-    let sids = null
-    if (classId) {
-      const repo = await import('../lib/repo.js')
-      sids = (repo.rosterOf(classId) || []).map((s) => s.sid)
-    }
+    const classId = String(req.query.classId || '').trim()
+    /*
+     * M-02：必须按班查。
+     *
+     * 原来不传 classId 时 sids=null，creds.listRemembered(null) 返回**全校**明文密码。
+     * 前端本来就总是带 classId（Classes.vue 的登录管理），所以不传就 400 不影响界面。
+     */
+    if (!classId) throw badRequest('必须指定 classId（按班查看，不提供一次性导出全员）')
+    const repoMod = await import('../lib/repo.js')
+    const sids = (repoMod.rosterOf(classId) || []).map((s) => s.sid)
     const creds = await import('../lib/student-creds.js')
     const items = creds.listRemembered(sids)
+    /* 审计：谁在什么时候查了哪个班的明文凭据 */
+    errlog.write({ kind: 'creds-view', classId, count: items.length })
     return { items, total: items.length }
   })
 

@@ -12,6 +12,8 @@
  *   3) 外链一律新窗口打开，避免把 SPA 顶掉。
  */
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
+/* M-05：marked 默认保留原始 HTML，v-html 直接插会变成存储型 XSS 面 —— 统一 DOMPurify 净化 */
+import DOMPurify from 'dompurify'
 import { normHeading } from '../utils/lecture'
 
 const props = defineProps({
@@ -36,28 +38,35 @@ function render(src) {
     return '<pre>' + escapeHtml(text) + '</pre>'
   }
   const out = marked.parse(text, { gfm: true, breaks: false })
-  return (
-    String(out)
-      // 二~四级标题都可能是同步节点：讲义 📺 里用 ####、材料里用 ###，标题一样即可对上。
-      // `📺 / 🎤` 是结构标记，不打点。
-      .replace(/<h([2-4])>([\s\S]*?)<\/h\1>/g, (m, lv, inner) => {
-        const text = inner.replace(/<[^>]+>/g, '')
-        if (/^[📺🎤]/u.test(text.trim())) return m
-        const hit = /\{#([A-Za-z0-9_-]{1,40})\}\s*$/.exec(text)
-        if (hit) {
-          const clean = inner.replace(/\s*\{#[A-Za-z0-9_-]{1,40}\}\s*$/, '')
-          return '<h' + lv + ' data-sec="' + attr(hit[1]) + '">' + clean + '</h' + lv + '>'
-        }
-        // 必须转义：标题里出现英文双引号（如「穿三件"衣服"」）会把属性提前截断，
-        // 后面的文字变成一堆假属性，data-sec 只剩前半截，于是永远对不上材料。
-        return '<h' + lv + ' data-sec="' + attr(normHeading(text)) + '">' + inner + '</h' + lv + '>'
-      })
-      .replace(
-        /<pre><code class="language-mermaid">([\s\S]*?)<\/code><\/pre>/g,
-        (m, code) => '<div class="mermaid">' + code + '</div>'
-      )
-      .replace(/<a\s+href="(https?:[^"]+)"/g, '<a target="_blank" rel="noopener" href="$1"')
-  )
+  const raw = String(out)
+    // 二~四级标题都可能是同步节点：讲义 📺 里用 ####、材料里用 ###，标题一样即可对上。
+    // `📺 / 🎤` 是结构标记，不打点。
+    .replace(/<h([2-4])>([\s\S]*?)<\/h\1>/g, (m, lv, inner) => {
+      const text = inner.replace(/<[^>]+>/g, '')
+      if (/^[📺🎤]/u.test(text.trim())) return m
+      const hit = /\{#([A-Za-z0-9_-]{1,40})\}\s*$/.exec(text)
+      if (hit) {
+        const clean = inner.replace(/\s*\{#[A-Za-z0-9_-]{1,40}\}\s*$/, '')
+        return '<h' + lv + ' data-sec="' + attr(hit[1]) + '">' + clean + '</h' + lv + '>'
+      }
+      // 必须转义：标题里出现英文双引号（如「穿三件"衣服"」）会把属性提前截断，
+      // 后面的文字变成一堆假属性，data-sec 只剩前半截，于是永远对不上材料。
+      return '<h' + lv + ' data-sec="' + attr(normHeading(text)) + '">' + inner + '</h' + lv + '>'
+    })
+    .replace(
+      /<pre><code class="language-mermaid">([\s\S]*?)<\/code><\/pre>/g,
+      (m, code) => '<div class="mermaid">' + code + '</div>'
+    )
+    .replace(/<a\s+href="(https?:[^"]+)"/g, '<a target="_blank" rel="noopener" href="$1"')
+
+  /*
+   * M-05：净化后再交给 v-html。
+   * marked 默认保留原始 HTML（<script>、<img onerror>、javascript: 链接……），
+   * 一旦内容来自外部包或学生，就是同源 XSS（能读 localStorage 里的令牌）。
+   * DOMPurify 默认白名单保留用户要看得见的标签，去掉脚本与事件属性；
+   * ADD_ATTR: target 是为了保住上面给外链加的 target="_blank"。
+   */
+  return DOMPurify.sanitize(raw, { ADD_ATTR: ['target'] })
 }
 
 function escapeHtml(s) {
@@ -83,7 +92,8 @@ function loadMermaid() {
       s.src = '/vendor/mermaid.min.js'
       s.onload = () => {
         try {
-          window.mermaid.initialize({ startOnLoad: false, theme: 'default', securityLevel: 'loose' })
+          /* M-05：mermaid strict —— loose 会允许 HTML 标签与链接注入（存储型 XSS 面） */
+          window.mermaid.initialize({ startOnLoad: false, theme: 'default', securityLevel: 'strict' })
         } catch (e) {
           /* 老版本没有 initialize 也能跑 */
         }

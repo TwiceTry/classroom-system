@@ -9,7 +9,7 @@
  */
 
 import crypto from 'node:crypto'
-import { config } from '../config.js'
+import { config, getPassword } from '../config.js'
 
 const revoked = new Map() // 指纹 → 到期时间（只是加速失败，安全边界在签名本身）
 
@@ -25,9 +25,27 @@ const sign = (payloadB64) => b64(crypto.createHmac('sha256', String(config.secre
 
 const fingerprint = (token) => crypto.createHash('sha256').update(String(token)).digest('hex').slice(0, 32)
 
+/**
+ * 教师口令的指纹（L-01）。
+ *
+ * 令牌里带一个 `pwv`；verify 时比对当前口令算出的指纹。
+ * 改口令（routes/auth.js 的改密接口）后指纹立刻变 —— **旧令牌当场失效**，
+ * 不用等 12 小时过期。只对教师令牌生效：
+ * 学生改不改教师口令都不该影响正在做的作业。
+ */
+function passwordStamp() {
+  return crypto
+    .createHash('sha256')
+    .update('pw:' + String(getPassword() || ''))
+    .digest('hex')
+    .slice(0, 16)
+}
+
 /** 发一个令牌（载荷里带 exp） */
 export function issue(payload) {
-  const body = Object.assign({}, payload, { exp: Date.now() + config.tokenHours * 3600 * 1000 })
+  const body = Object.assign({}, payload)
+  if (body.role === 'teacher' && !body.pwv) body.pwv = passwordStamp()
+  body.exp = Date.now() + config.tokenHours * 3600 * 1000
   const data = b64(JSON.stringify(body))
   return data + '.' + sign(data)
 }
@@ -50,6 +68,11 @@ export function verify(token) {
   }
   if (!body || !body.exp || body.exp < Date.now()) return null
   if (revoked.has(fingerprint(t))) return null
+  /*
+   * L-01：教师令牌绑定口令指纹 —— 改口令后旧令牌立刻失效。
+   * 升级前的旧令牌没有 pwv，会在这里被判为无效（教师需重登一次）。
+   */
+  if (body.role === 'teacher' && body.pwv !== passwordStamp()) return null
   delete body.exp
   return body
 }
