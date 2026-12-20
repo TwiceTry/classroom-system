@@ -3,18 +3,22 @@
  *
  * 主进程只干三件事：
  *   ① 排队（一次只跑一个构建，串行 —— 免得多份同时吃 CPU）
- *   ② 起 worker 线程（真正干活的是 build-worker.js）
- *   ③ 管超时（60 秒还没完就 terminate）
+ *   ② 起**子进程**（真正干活的是 build-worker.js；带 Node 权限模型）
+ *   ③ 管超时（60 秒还没完就 kill）
  *
  * 为什么串行：vite build 是单核吃满的活，并行只会互相拖。
  * 一个班 50 人同时交，排在后面的等一会儿没关系（反正是后台跑）。
+ *
+ * 为什么是 fork 子进程 + --permission 而不是 worker_threads（审计 C-01）：
+ *   worker_threads 与主进程同权限；一旦学生代码能从某条路被执行，
+ *   就能读 data/config.json（教师口令 / HMAC 密钥）和 teach.db。
+ *   子进程开权限模型后，读 / 写只允许白名单里的路径 —— 别的全 ERR_ACCESS_DENIED。
  */
-import { Worker } from 'node:worker_threads'
+import { fork } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { randomBytes } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
-import { config } from '../config.js'
 import * as store from './buildstore.js'
 import * as submitStore from './submitstore.js'
 
@@ -99,30 +103,113 @@ function pump() {
     })
 }
 
-/** 真正起 worker 跑一次构建 */
+/**
+ * Windows 上权限路径比对区分盘符大小写（`E:/` 和 `e:/` 是两条不同的规则）。
+ * 两种写法都放进去；其它平台原样。
+ */
+function pathVariants(p) {
+  const s = String(p)
+  if (process.platform !== 'win32') return [s]
+  const out = [s]
+  if (/^[A-Za-z]:/.test(s)) {
+    const lower = s.replace(/^([A-Z]):/, (m, d) => d.toLowerCase() + ':')
+    const upper = s.replace(/^([a-z]):/, (m, d) => d.toUpperCase() + ':')
+    if (out.indexOf(lower) < 0) out.push(lower)
+    if (out.indexOf(upper) < 0) out.push(upper)
+  }
+  return out
+}
+
+/**
+ * 子进程的权限标志（Node 权限模型）。白名单尽量窄：
+ *
+ *   读   api/src/lib（worker 自己 + zipfile.js）、根 node_modules（yauzl）、
+ *        web（vite / plugin-vue / vue 共享运行时）、srcDir、distDir
+ *   写   srcDir（解压）、distDir（build 产物）
+ *   允许 child_process（esbuild 是外部二进制）、allow-addons（rollup 原生模块）
+ *   不给 --allow-worker / --allow-wasi
+ *
+ * 结果：读不到 data/config.json（教师口令 / HMAC 密钥）、读不到 teach.db、写不了别处。
+ * 即使学生代码从某个入口被执行，也拿不到敏感文件。
+ */
+function permissionFlags(srcDir, distDir, zips) {
+  let has = () => false
+  try {
+    has = (f) => process.allowedNodeEnvironmentFlags.has(f)
+  } catch (e) {
+    return []
+  }
+  let flag = ''
+  if (has('--permission')) flag = '--permission'
+  else if (has('--experimental-permission')) flag = '--experimental-permission'
+  /* Node 太老没有权限模型：退化成普通子进程（仍有独立进程 + 环境清理） */
+  if (!flag) return []
+
+  const libDir = path.dirname(fileURLToPath(import.meta.url))
+  const rootDir = path.resolve(libDir, '../../..') // 课堂系统/
+  /*
+   * data/builds/<提交id>/ —— src / dist 的父级。
+   * 建目录、删旧目录都要写这个父级；不放行它，rm/mkdir 会 ERR_ACCESS_DENIED。
+   */
+  const buildDir = path.dirname(srcDir)
+  const readPaths = [
+    libDir,
+    path.join(rootDir, 'node_modules'), // yauzl（api 依赖在根）
+    path.join(rootDir, 'web'), // web/node_modules：vite + vue + plugin-vue
+    buildDir,
+    /* 要解压的 zip 在学生的提交目录里（data/students/…），只放行这几个文件 */
+    ...(zips || []),
+  ]
+  const writePaths = [buildDir]
+
+  const flags = [flag]
+  for (const p of readPaths) for (const v of pathVariants(p)) flags.push('--allow-fs-read=' + v)
+  for (const p of writePaths) for (const v of pathVariants(p)) flags.push('--allow-fs-write=' + v)
+  flags.push('--allow-child-process') // vite 用 esbuild（外部二进制）
+  if (has('--allow-addons')) flags.push('--allow-addons') // rollup 的原生模块
+  return flags
+}
+
+/** 真正起子进程跑一次构建 */
 function runBuild(sub) {
   const t0 = Date.now()
   store.writeStatus(sub.id, { state: 'building', startedAt: new Date(t0).toISOString(), ms: 0 })
 
+  const srcDir = store.srcDirOf(sub.id)
+  const distDir = store.distDirOf(sub.id)
+  const job = { subId: sub.id, zips: zipsOf(sub), srcDir, distDir, webDir: webDir() }
+
   return new Promise((resolve) => {
-    const worker = new Worker(new URL('./build-worker.js', import.meta.url), {
-      workerData: {
-        subId: sub.id,
-        zips: zipsOf(sub),
-        srcDir: store.srcDirOf(sub.id),
-        distDir: store.distDirOf(sub.id),
-        webDir: webDir(),
-      },
-      /* 给 worker 一点栈（vite 递归解析深） */
-      resourceLimits: { maxOldGenerationSizeMb: 1024, maxYoungGenerationSizeMb: 128 },
+    const env = Object.assign({}, process.env, {
+      TS_BUILD_JOB: Buffer.from(JSON.stringify(job), 'utf8').toString('base64'),
     })
+    /* 别把宿主环境的 NODE_OPTIONS 传进去（--require 之类能绕过权限模型） */
+    delete env.NODE_OPTIONS
+
+    const workerPath = fileURLToPath(new URL('./build-worker.js', import.meta.url))
+    const child = fork(workerPath, [], {
+      execArgv: permissionFlags(srcDir, distDir, job.zips),
+      env,
+      /* stderr 收着，异常退出时拿来报错（里面可能有 vite 的报错栈） */
+      stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
+      windowsHide: true,
+    })
+
+    let stderrTail = ''
+    try {
+      child.stderr.on('data', (c) => {
+        stderrTail = (stderrTail + String(c)).slice(-1500)
+      })
+    } catch (e) {
+      /* stderr 拿不到不影响 */
+    }
 
     let done = false
     const timer = setTimeout(() => {
       if (done) return
       done = true
       try {
-        worker.terminate()
+        child.kill('SIGKILL')
       } catch (e) {
         /* */
       }
@@ -134,7 +221,7 @@ function runBuild(sub) {
       resolve()
     }, BUILD_TIMEOUT)
 
-    worker.on('message', (msg) => {
+    child.on('message', (msg) => {
       if (!msg) return
       if (msg.type === 'progress') {
         /* 进度只更新 stage，不动别的（不然会把 startedAt 冲掉） */
@@ -165,19 +252,29 @@ function runBuild(sub) {
         resolve()
       }
     })
-    worker.on('error', (e) => {
+    child.on('error', (e) => {
       if (done) return
       done = true
       clearTimeout(timer)
       store.writeStatus(sub.id, { state: 'failed', error: String((e && e.message) || e).slice(0, 300) })
       resolve()
     })
-    worker.on('exit', (code) => {
+    child.on('exit', (code, signal) => {
       if (done) return
       done = true
       clearTimeout(timer)
       if (code !== 0) {
-        store.writeStatus(sub.id, { state: 'failed', error: '构建线程异常退出（code ' + code + '），多半是内存不够' })
+        /* 去掉权限模型的 SecurityWarning 噪声，留真正的报错 */
+        const tail = String(stderrTail || '')
+          .split(/\r?\n/)
+          .filter((l) => l.trim() && l.indexOf('SecurityWarning') < 0 && l.indexOf('trace-warnings') < 0)
+          .slice(-3)
+          .join(' ')
+          .slice(0, 300)
+        store.writeStatus(sub.id, {
+          state: 'failed',
+          error: '构建进程异常退出（code ' + code + (signal ? ' / ' + signal : '') + '）' + (tail ? '：' + tail : ''),
+        })
       }
       resolve()
     })

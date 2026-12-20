@@ -1,31 +1,42 @@
 /*
- * lib/build-worker.js —— 独立线程里跑「解压 + vite build」
+ * lib/build-worker.js —— 独立子进程里跑「解压 + vite build」
  *
- * 为什么要独立线程：构建是 CPU 密集 + 会读几万个文件 + 可能被学生代码卡住。
- * 放在主线程里会把整个 API 拖住（别人打开网页都要等）。
- * worker_threads 的好处是能 terminate()：超时直接杀掉。
+ * 为什么是**子进程**而不是 worker_threads（C-01 审计的「剩余项」）：
+ *   worker_threads 与主进程同权限 —— 一旦学生代码通过任何路径被执行，
+ *   它能读 data/config.json（含教师口令与 HMAC 密钥）、读 teach.db、写任何文件。
+ *   子进程 + Node 权限模型（--permission/--experimental-permission）：
+ *   只允许读「自己这棵树」和平台 node_modules，只允许写 src/dist，
+ *   别的路径一律 ERR_ACCESS_DENIED —— 即使执行入口被重新打开也读不到敏感文件。
  *
- * workerData:
- *   { subId, zips: [绝对路径], srcDir, distDir, webDir, statusFile, limits }
+ * 参数通过环境变量 TS_BUILD_JOB（base64 的 JSON）传进来：
+ *   { subId, zips: [绝对路径], srcDir, distDir, webDir }
  *
  * 安全约定（见 docs/大作业预览-构建方案.md）：
  *   · 不跑 npm install          —— 所以 postinstall 不会执行
  *   · configFile: false         —— 所以学生的 vite.config.js 不会被读
  *   · 解压时跳过 node_modules / __MACOSX / .git，并校验路径不越界
+ *   · 权限模型由 lib/build.js 在 fork 时通过 execArgv 注入
  */
-import { parentPort, workerData } from 'node:worker_threads'
 import fs from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { extractTo } from './zipfile.js'
 
-const { subId, zips, srcDir, distDir, webDir } = workerData
+const job = JSON.parse(Buffer.from(String(process.env.TS_BUILD_JOB || ''), 'base64').toString('utf8') || '{}')
+const { subId, zips, srcDir, distDir, webDir } = job
 
 /** 解压时跳过的东西：装了依赖的包能有二十万条，白花时间 */
 const SKIP_DIR = /(^|\/)(node_modules|__MACOSX|\.git)(\/|$)/i
 const SKIP_FILE = /(^|\/)(\.DS_Store|Thumbs\.db|desktop\.ini)$/i
 
-const say = (stage, extra) => parentPort.postMessage(Object.assign({ type: 'progress', stage }, extra || {}))
+/* 进度 / 结果都走 IPC 发给父进程（fork 出来才有 process.send） */
+const say = (stage, extra) => {
+  try {
+    process.send(Object.assign({ type: 'progress', stage }, extra || {}))
+  } catch (e) {
+    /* 父进程已经不在了 */
+  }
+}
 
 /** 解压一个 zip 到 srcDir；返回解压了多少个文件（带条目数与总大小上限，防 zip 炸弹） */
 function unzipTo(zipPath, destRoot) {
@@ -247,6 +258,13 @@ async function run() {
     css: { postcss: { plugins: [] } },
     root: srcDir,
     /*
+     * 显式给 server.fs.allow。
+     * 不给的话 vite 会调 searchForWorkspaceRoot(root) —— 从 root 一路往上爬
+     * 找 package.json / lockfile（会去读 data/、项目根那些被权限模型禁止的路径），
+     * 权限模型直接 ERR_ACCESS_DENIED。给了之后它就不爬了。
+     */
+    server: { fs: { allow: [srcDir] } },
+    /*
      * base 必须是相对路径。
      * 预览挂在 /api/project-preview/<提交id>/<key>/ 下面，
      * vite 默认 base:'/' 会把资源写成 `/assets/index-xxx.js` ——
@@ -277,10 +295,22 @@ async function run() {
   return { engine: 'vite', files, ms: Date.now() - t0 }
 }
 
+/** 把结果发回父进程并退出（esbuild 的子进程可能挂着事件循环，不等它） */
+function finish(msg) {
+  try {
+    process.send(msg, () => process.exit(0))
+  } catch (e) {
+    process.exit(0)
+  }
+  /* 兜底：IPC 发不出去也别挂着 */
+  const t = setTimeout(() => process.exit(0), 2000)
+  if (t.unref) t.unref()
+}
+
 run()
-  .then((r) => parentPort.postMessage({ type: 'done', ok: true, engine: r.engine, files: r.files, ms: r.ms }))
+  .then((r) => finish({ type: 'done', ok: true, engine: r.engine, files: r.files, ms: r.ms }))
   .catch((e) => {
     /* vite 的错误很长（带 ANSI 色码），截一段给人看 */
     const msg = String((e && e.message) || e).replace(/\u001b\[[0-9;]*m/g, '').slice(0, 600)
-    parentPort.postMessage({ type: 'done', ok: false, error: msg })
+    finish({ type: 'done', ok: false, error: msg })
   })
