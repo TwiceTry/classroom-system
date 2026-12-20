@@ -12,7 +12,7 @@ import { countsAsFailure, peekPending } from '../lib/auth-providers/types.js'
 import * as errlog from '../lib/errlog.js'
 import { config, setPassword, getStudentAuth, setStudentAuth, providerSettings } from '../config.js'
 import { requireAuth } from '../plugins/auth.js'
-import { badRequest, unauthorized, forbidden } from '../lib/errors.js'
+import { ApiError, badRequest, unauthorized, forbidden } from '../lib/errors.js'
 import * as repo from '../lib/repo.js'
 
 /**
@@ -65,12 +65,36 @@ function collectCreds(plugin, body) {
 
 export default async function authRoutes(app) {
   /** 教师登录 */
+  /*
+   * 教师登录失败限流（H-05）：默认口令 'teacher' 极易被猜，
+   * 同一 IP 连错 5 次锁 10 分钟，锁定期内即使口令正确也先挡住。
+   */
+  const teacherFails = new Map()
+  const TEACHER_MAX_FAIL = 5
+  const TEACHER_LOCK_MS = 10 * 60 * 1000
+
   app.post('/api/auth/login/teacher', {
     schema: {
       body: { type: 'object', required: ['password'], properties: { password: { type: 'string' } } },
     },
     handler: async (req) => {
-      if (!checkPassword(req.body.password)) throw unauthorized('口令不正确')
+      const ip = String(req.ip || 'unknown')
+      const now = Date.now()
+      const rec = teacherFails.get(ip)
+      if (rec && rec.lockedUntil && now < rec.lockedUntil) {
+        const wait = Math.ceil((rec.lockedUntil - now) / 1000)
+        throw new ApiError(429, 'too_many_requests', '口令连续输错多次，已临时锁定，请 ' + wait + ' 秒后再试')
+      }
+      if (!checkPassword(req.body.password)) {
+        const n = (rec ? rec.n : 0) + 1
+        if (n >= TEACHER_MAX_FAIL) {
+          teacherFails.set(ip, { n: 0, lockedUntil: now + TEACHER_LOCK_MS })
+        } else {
+          teacherFails.set(ip, { n, lockedUntil: 0 })
+        }
+        throw unauthorized('口令不正确（连续输错 ' + TEACHER_MAX_FAIL + ' 次将锁定 10 分钟）')
+      }
+      teacherFails.delete(ip)
       const token = issue({ role: 'teacher', name: '教师' })
       return { token, role: 'teacher', name: '教师', expiresInHours: config.tokenHours }
     },

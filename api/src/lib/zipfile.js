@@ -110,13 +110,18 @@ async function scan(filePath, opts) {
  * @param {function(string): string} destOf  zip 内名 → 目标绝对路径（返回 '' 表示跳过）
  * @returns {Promise<{written:number, bytes:number}>}
  */
-async function extractTo(filePath, destOf) {
+async function extractTo(filePath, destOf, limits) {
+  const lim = Object.assign({}, DEFAULT_LIMITS, limits || {})
   const zf = await openZip(filePath)
   return new Promise((resolve, reject) => {
     let written = 0
     let bytes = 0
+    let entries = 0
+    let aborted = false
 
     const fail = (e) => {
+      if (aborted) return
+      aborted = true
       try {
         zf.close()
       } catch (err) {}
@@ -124,8 +129,12 @@ async function extractTo(filePath, destOf) {
     }
 
     zf.on('entry', (entry) => {
+      if (aborted) return
       const name = String(entry.fileName || '')
       if (/\/$/.test(name)) return zf.readEntry()
+      if (lim.entries && ++entries > lim.entries) {
+        return fail(new Error('解压条目数超过上限 ' + lim.entries))
+      }
       const dest = destOf(name)
       if (!dest) return zf.readEntry()
 
@@ -133,10 +142,18 @@ async function extractTo(filePath, destOf) {
         if (err) return fail(err)
         fs.mkdirSync(path.dirname(dest), { recursive: true })
         const ws = fs.createWriteStream(dest)
-        rs.on('data', (c) => (bytes += c.length))
+        rs.on('data', (c) => {
+          bytes += c.length
+          if (lim.maxBytes && bytes > lim.maxBytes) {
+            rs.destroy()
+            ws.destroy()
+            fail(new Error('解压后超过 ' + Math.round(lim.maxBytes / 1024 / 1024) + 'MB 上限，已中止'))
+          }
+        })
         rs.on('error', fail)
         ws.on('error', fail)
         ws.on('finish', () => {
+          if (aborted) return
           written++
           zf.readEntry()
         })

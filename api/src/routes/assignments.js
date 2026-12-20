@@ -960,6 +960,9 @@ export default async function assignmentRoutes(app) {
       const ev = repo.findEvent(sub.classId, sub.eventId)
       if (!ev) throw notFound('计分记录不存在')
       const stored = String(req.body.stored || '')
+      /* 只允许删这条记录里真实存在的证据文件，且必须是单层文件名（防 ../ 穿越删任意文件） */
+      const known = (ev.evidence || []).some((x) => x && x.stored === stored)
+      if (!stored || !known || path.basename(stored) !== stored) throw badRequest('不是这条记录里的证据文件')
       const list = (ev.evidence || []).filter((x) => x.stored !== stored)
       repo.db().prepare(`UPDATE events SET evidence = ? WHERE class_id = ? AND id = ?`).run(JSON.stringify(list), ev.classId, ev.id)
       try {

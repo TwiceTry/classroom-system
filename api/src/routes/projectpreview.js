@@ -108,6 +108,15 @@ export default async function projectPreviewRoutes(app) {
          * `*` 是安全的：这里只发学生自己交的静态产物，不涉及任何登录态。
          */
         'Access-Control-Allow-Origin': '*',
+        /*
+         * 预览页必须强制进沙箱：iframe 里虽然已经 sandbox，但「新窗口打开」会在
+         * 主站同源下执行学生 JS —— 一次点击就能读 localStorage 里的教师令牌。
+         * 加了这个响应头后，无论在 iframe 还是新标签页，都是不透明源：
+         * 读不到同源存储、也拿不到任何登录态。（模块脚本仍需上面的 CORS 头。）
+         */
+        'Content-Security-Policy': 'sandbox allow-scripts allow-forms allow-modals',
+        'X-Content-Type-Options': 'nosniff',
+        'Referrer-Policy': 'no-referrer',
         /* 产物文件名带哈希 → 可以缓存；index.html 不缓存（重建后要立刻生效） */
         'Cache-Control': /index\.html?$/i.test(full) ? 'no-store' : 'public, max-age=3600',
       })

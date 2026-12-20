@@ -86,10 +86,10 @@ function context(req) {
   return { course, root }
 }
 
-/** 学生不许看讲义 */
+/** 学生不许看讲义（先规范化路径：`assets/../lecture/x` 的真身是 lecture/x） */
 function guardTeacherOnly(user, rel) {
   if (!user || user.role !== 'student') return
-  const first = String(rel || '').replace(/\\/g, '/').split('/')[0]
+  const first = path.posix.normalize(String(rel || '').replace(/\\/g, '/')).split('/')[0]
   if (TEACHER_ONLY.has(first)) throw forbidden('讲义（老师讲稿）只有老师能看')
 }
 

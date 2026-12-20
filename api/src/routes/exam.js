@@ -802,11 +802,22 @@ export default async function examRoutes(app) {
     }
   })
 
-  /** 当前状态（不抽题，只读） */
+  /**
+   * 当前状态（不抽题，只读）
+   *
+   * 没通过门禁（未开考/不在批次/课程不是本班）一律按「还没开考」返回 ——
+   * 否则学生绕开 /start 直接调 /current 就能拿到卷面。
+   */
   app.get('/api/student/exams/:id/current', { preHandler: requireAuth('student') }, async (req) => {
     const t = req.user
     const a = repo.getAssignment(req.params.id)
     if (!a) throw notFound('作业不存在')
+    const cls = repo.getClass(t.classId)
+    if (!cls || (a.courseId && cls.courseId !== a.courseId)) {
+      return { started: false, answers: {}, paper: null, submittedAt: '', remaining: null }
+    }
+    const g = gateOf(a, t.sid)
+    if (!g.ok) return { started: false, answers: {}, paper: null, submittedAt: '', remaining: null }
     const mine = repo.submissionsOf(a.id).filter((s) => s.sid === t.sid && s.classId === t.classId)
     const sub = mine[mine.length - 1]
     // 没开考也要给空壳字段：前端会直接读 answers[qid]，少一个键就炸在 undefined
@@ -840,6 +851,11 @@ export default async function examRoutes(app) {
       const a = repo.getAssignment(req.params.id)
       if (!a) throw notFound('作业不存在')
       examItemOf(a)
+      /* 门禁：门禁没过时连答卷都不能建 —— 否则 ensureSubmission 会直接抽题、建提交 */
+      const cls = repo.getClass(t.classId)
+      if (!cls || (a.courseId && cls.courseId !== a.courseId)) throw forbidden('这场考试不属于你的班级')
+      const g = gateOf(a, t.sid)
+      if (!g.ok) throw forbidden(phaseMessage(g.via, a))
       const { sub, state } = ensureSubmission(a, t)
       if (state.submittedAt) throw conflict('已经交卷了，不能再改')
       const left = remainingOf(state)
@@ -856,6 +872,10 @@ export default async function examRoutes(app) {
     const a = repo.getAssignment(req.params.id)
     if (!a) throw notFound('作业不存在')
     examItemOf(a)
+    const cls = repo.getClass(t.classId)
+    if (!cls || (a.courseId && cls.courseId !== a.courseId)) throw forbidden('这场考试不属于你的班级')
+    const g = gateOf(a, t.sid)
+    if (!g.ok) throw forbidden(phaseMessage(g.via, a))
     const { sub, state } = ensureSubmission(a, t)
     if (state.submittedAt) return { ok: true, already: true, submissionId: sub.id }
 

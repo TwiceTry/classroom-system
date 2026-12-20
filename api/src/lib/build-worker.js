@@ -27,19 +27,55 @@ const SKIP_FILE = /(^|\/)(\.DS_Store|Thumbs\.db|desktop\.ini)$/i
 
 const say = (stage, extra) => parentPort.postMessage(Object.assign({ type: 'progress', stage }, extra || {}))
 
-/** 解压一个 zip 到 srcDir；返回解压了多少个文件 */
+/** 解压一个 zip 到 srcDir；返回解压了多少个文件（带条目数与总大小上限，防 zip 炸弹） */
 function unzipTo(zipPath, destRoot) {
   let n = 0
-  return extractTo(zipPath, (name) => {
-    const clean = String(name).replace(/\\/g, '/')
-    if (SKIP_DIR.test(clean) || SKIP_FILE.test(clean)) return null
-    /* 路径越界：不止防 ../ 也要防绝对路径 */
-    const target = path.resolve(destRoot, clean)
-    const base = path.resolve(destRoot)
-    if (target !== base && !target.startsWith(base + path.sep)) return null
-    n++
-    return target
-  }).then(() => n)
+  return extractTo(
+    zipPath,
+    (name) => {
+      const clean = String(name).replace(/\\/g, '/')
+      if (SKIP_DIR.test(clean) || SKIP_FILE.test(clean)) return null
+      /* 路径越界：不止防 ../ 也要防绝对路径 */
+      const target = path.resolve(destRoot, clean)
+      const base = path.resolve(destRoot)
+      if (target !== base && !target.startsWith(base + path.sep)) return null
+      n++
+      return target
+    },
+    { entries: 5000, maxBytes: 200 * 1024 * 1024 }
+  ).then(() => n)
+}
+
+/**
+ * 删掉学生包里会被「自动加载并执行」的配置文件。
+ *
+ * vite.config.* 已被 configFile:false 屏蔽，postcss 也改成内联空配置；
+ * 这里再把这类文件从源码里删掉，防止将来 Vite 升级后某条隐式加载路径被重新打开。
+ */
+const CONFIG_FILES = /^(vite\.config|postcss\.config|babel\.config|tailwind\.config|eslint\.config|\.babelrc)\.(js|cjs|mjs|ts|json)$/i
+
+function stripConfigFiles(dir, depth) {
+  if (depth > 4) return
+  let items = []
+  try {
+    items = fs.readdirSync(dir, { withFileTypes: true })
+  } catch (e) {
+    return
+  }
+  for (const it of items) {
+    const p = path.join(dir, it.name)
+    if (it.isDirectory()) {
+      if (it.name === 'node_modules') continue
+      stripConfigFiles(p, depth + 1)
+    } else if (CONFIG_FILES.test(it.name)) {
+      try {
+        fs.rmSync(p, { force: true })
+        say('strip-config', { name: it.name })
+      } catch (e) {
+        /* */
+      }
+    }
+  }
 }
 
 /**
@@ -83,11 +119,65 @@ function needsBuild(dir) {
 
 /** 纯静态（或自带 dist）：把要预览的那份东西拷进 dist */
 function copyStatic(from, to) {
+  /* 不用 fs.cpSync：这个平台在深层/大量目录上会把整个进程带走（0xC0000409），自己写递归 */
+  const max = 20000
+  let copied = 0
+  const walk = (src, dst) => {
+    if (copied >= max) return
+    let items = []
+    try {
+      items = fs.readdirSync(src, { withFileTypes: true })
+    } catch (e) {
+      return
+    }
+    fs.mkdirSync(dst, { recursive: true })
+    for (const it of items) {
+      if (copied >= max) return
+      const s = path.join(src, it.name)
+      const d = path.join(dst, it.name)
+      if (SKIP_DIR.test('/' + it.name) || SKIP_FILE.test('/' + it.name)) continue
+      if (it.isDirectory()) walk(s, d)
+      else if (it.isFile()) {
+        try {
+          fs.copyFileSync(s, d)
+          copied++
+        } catch (e) {
+          /* */
+        }
+      }
+    }
+  }
   fs.rmSync(to, { recursive: true, force: true })
   fs.mkdirSync(to, { recursive: true })
-  for (const e of fs.readdirSync(from, { withFileTypes: true })) {
-    if (SKIP_DIR.test('/' + e.name) || SKIP_FILE.test('/' + e.name)) continue
-    fs.cpSync(path.join(from, e.name), path.join(to, e.name), { recursive: true })
+  walk(from, to)
+}
+
+/**
+ * 只允许 import 项目目录（srcDir）与平台自己的 node_modules。
+ *
+ * 没有这一层，学生可以在入口里写 `import x from '../../../config.json?raw'`，
+ * 把服务器文件内容打进构建产物 —— vite.build 不会限制 root 之外的相对路径。
+ */
+function sandboxImportGuard(allowedRoots) {
+  const roots = allowedRoots.map((r) => path.resolve(r))
+  const allowed = (abs) => {
+    const p = path.resolve(abs)
+    return roots.some((r) => p === r || p.startsWith(r + path.sep))
+  }
+  return {
+    name: 'sandbox-import-guard',
+    enforce: 'pre',
+    async resolveId(source, importer, options) {
+      if (source.startsWith('\0')) return null
+      const res = await this.resolve(source, importer, Object.assign({}, options, { skipSelf: true }))
+      if (res && !res.external && res.id && !res.id.startsWith('\0')) {
+        const clean = res.id.split('?')[0]
+        if (path.isAbsolute(clean) && !allowed(clean)) {
+          throw new Error('不允许引用项目目录之外的路径：' + clean)
+        }
+      }
+      return res
+    },
   }
 }
 
@@ -106,6 +196,8 @@ async function run() {
   }
   if (!files) throw new Error('这个 zip 是空的（或者里面全是 node_modules）')
   flattenIfSingleDir(srcDir)
+  /* 删掉会被自动加载执行的配置文件（vite/postcss/babel…），只留纯源码 */
+  stripConfigFiles(srcDir, 0)
 
   /* ② 是网站吗（有没有 index.html） */
   const hasIndex = fs.existsSync(path.join(srcDir, 'index.html'))
@@ -147,6 +239,12 @@ async function run() {
      * 等于执行学生写的代码。用我们自己的空配置就没事。
      */
     configFile: false,
+    /*
+     * 关键二：css.postcss 给内联对象（哪怕空插件）时，Vite 会跳过
+     * postcss-load-config，不再去学生 project root 里找 postcss.config.js 加载执行。
+     * 只靠 configFile:false 挡不住这条路（审计报告 C-01）。
+     */
+    css: { postcss: { plugins: [] } },
     root: srcDir,
     /*
      * base 必须是相对路径。
@@ -156,7 +254,7 @@ async function run() {
      * './' 表示「index.html 在哪，资源就在它旁边」。
      */
     base: './',
-    plugins: [vue()],
+    plugins: [sandboxImportGuard([srcDir, path.join(webDir, 'node_modules')]), vue()],
     resolve: {
       alias: {
         /* 共享 runtime：学生项目不带 node_modules，用平台这一份 */

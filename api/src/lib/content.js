@@ -177,7 +177,12 @@ function walk(root, prefix) {
 
 /** 取一个示例目录下的全部文本文件（供 Playground 在内存里编辑） */
 function getExampleBundle(dir, root) {
-  const base = path.join(dirsOf(root).examples, dir)
+  const examplesRoot = path.resolve(dirsOf(root).examples)
+  /* dir 来自 URL：只允许 examples 下的一层目录名，拒绝 `..`、绝对路径与分隔符 */
+  const raw = String(dir || '')
+  if (!raw || raw.includes('..') || raw.includes('/') || raw.includes('\\') || path.isAbsolute(raw)) return null
+  const base = path.resolve(examplesRoot, raw)
+  if (base !== examplesRoot && !base.startsWith(examplesRoot + path.sep)) return null
   if (!fs.existsSync(base)) return null
   const files = walk(base).filter((f) => TEXT_EXT.has(path.extname(f).toLowerCase()))
   const list = []

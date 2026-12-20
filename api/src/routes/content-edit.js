@@ -27,7 +27,7 @@ function ctxOf(req, needTeacher = true) {
 
 function guardLecture(user, rel) {
   if (!user || user.role !== 'student') return
-  const first = String(rel || '').replace(/\\/g, '/').split('/')[0]
+  const first = path.posix.normalize(String(rel || '').replace(/\\/g, '/')).split('/')[0]
   if (first === 'lecture') throw forbidden('讲义（老师讲稿）只有老师能看')
 }
 

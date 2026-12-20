@@ -347,10 +347,12 @@ export default async function compatRoutes(app) {
     const a = repo.getAssignment(req.params.aid)
     if (!a) throw notFound('作业不存在')
     const sid = String(req.params.sid)
-    if (t.role === 'student' && (sid !== t.sid || a.courseId)) {
-      // 学生只允许下自己的；而且必须真的交过
+    if (t.role === 'student') {
+      // 学生必须严格匹配自己的学号；且必须真的交过、同一班级
+      if (String(sid) !== String(t.sid)) throw forbidden('只能下载自己的提交')
       const own = repo.findSubmission(a.id, t.sid)
       if (!own) throw forbidden('你没有交这份作业')
+      if (own.classId && t.classId && String(own.classId) !== String(t.classId)) throw forbidden('只能下载自己班级的提交')
     }
     const sub = repo.findSubmission(a.id, sid)
     if (!sub) throw notFound('没有这份提交')
@@ -586,7 +588,13 @@ export default async function compatRoutes(app) {
     const t = fromRequest(req.raw)
     const rel = String(req.query.path || '')
     if (!rel) throw badRequest('缺少 path')
-    if (rel.replace(/\\/g, '/').split('/')[0] === 'lecture' && (!t || t.role !== 'teacher')) {
+    /*
+     * 权限判断必须在**规范化之后**做：`assets/../lecture/x` 的原始第一段是 assets，
+     * 规范化后才是 lecture —— 只比对原串就能被穿越绕过。
+     */
+    const norm = path.posix.normalize(rel.replace(/\\/g, '/'))
+    if (norm.startsWith('..') || norm.includes('\0')) throw badRequest('路径越界')
+    if (norm.split('/')[0] === 'lecture' && (!t || t.role !== 'teacher')) {
       throw forbidden('讲义仅教师可见')
     }
     /*
@@ -596,7 +604,7 @@ export default async function compatRoutes(app) {
      */
     const courseId = String(req.query.courseId || req.query.course || '')
     const { root } = rootOfCourseId(courseId || (repo.listCourses().find((c) => !c.archived) || {}).id)
-    const clean = rel.replace(/\\/g, '/').replace(/^\/+/, '')
+    const clean = norm
     const full = path.resolve(root, clean)
     const base = path.resolve(root)
     if (full !== base && !full.startsWith(base + path.sep)) throw badRequest('路径越界')
