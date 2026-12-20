@@ -53,6 +53,13 @@ COPY --from=api-deps /src/api/node_modules ./api/node_modules
 COPY package.json ./
 COPY api ./api
 COPY --from=web /src/web/dist ./web/dist
+
+# 大作业的 zip 构建（api/src/lib/build-worker.js）要 import 的是 **web 的 node_modules**：
+#   vite（--config 打包）+ @vitejs/plugin-vue（编译 .vue）+ vue/vue-router（当共享 runtime）。
+# 少了这份，镜像升级后「看效果」一律失败（Cannot find module '.../web/node_modules/vite'）。
+# 整份拷（含 devDeps，约 57MB）—— 只拷那 67 个依赖包能省一半，但漏一个（peer/可选依赖）
+# 就会在运行时炸，省下的那点不值这个风险。
+COPY --from=web /src/web/node_modules ./web/node_modules
 COPY docker-entrypoint.sh ./docker-entrypoint.sh
 RUN chmod +x ./docker-entrypoint.sh
 
