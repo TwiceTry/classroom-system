@@ -9,9 +9,53 @@
  */
 
 import crypto from 'node:crypto'
+import fs from 'node:fs'
+import path from 'node:path'
 import { config, getPassword } from '../config.js'
 
 const revoked = new Map() // 指纹 → 到期时间（只是加速失败，安全边界在签名本身）
+
+/*
+ * L-01：撤销记录落盘。
+ *
+ * 原来只在内存里 —— 服务一重启，刚退出登录的令牌又能用了（直到 exp 过期）。
+ * 存成 data/revoked-tokens.json：{ 指纹: 到期时间 }，只保留还没过期的。
+ * 写失败不影响功能（内存里那份照样生效），启动时读一次。
+ */
+function revokedFile() {
+  return path.join(config.dataDir, 'revoked-tokens.json')
+}
+
+function loadRevoked() {
+  try {
+    const f = revokedFile()
+    if (!fs.existsSync(f)) return
+    const obj = JSON.parse(fs.readFileSync(f, 'utf8'))
+    const now = Date.now()
+    for (const [k, exp] of Object.entries(obj || {})) {
+      if (typeof exp === 'number' && exp > now) revoked.set(k, exp)
+    }
+  } catch (e) {
+    /* 文件坏了当作没有（最多次日重登） */
+  }
+}
+
+function saveRevoked() {
+  try {
+    const f = revokedFile()
+    fs.mkdirSync(path.dirname(f), { recursive: true })
+    const obj = {}
+    const now = Date.now()
+    for (const [k, exp] of revoked) if (exp > now) obj[k] = exp
+    const tmp = f + '.tmp'
+    fs.writeFileSync(tmp, JSON.stringify(obj), 'utf8')
+    fs.renameSync(tmp, f)
+  } catch (e) {
+    /* 写不进去不影响（内存里还有） */
+  }
+}
+
+loadRevoked()
 
 const b64 = (buf) =>
   Buffer.from(buf).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
@@ -77,11 +121,12 @@ export function verify(token) {
   return body
 }
 
-/** 退出登录：把这个令牌拉黑（重启清空，但载荷里有 exp，最多活 tokenHours 小时） */
+/** 退出登录：把这个令牌拉黑（落盘，重启后一样有效） */
 export function revoke(token) {
   const rec = verify(token)
   if (!rec) return
   revoked.set(fingerprint(token), Date.now() + config.tokenHours * 3600 * 1000)
+  saveRevoked()
 }
 
 /** 教师口令比对（定长比较，防时序侧信道） */
@@ -102,5 +147,12 @@ export function fromRequest(req) {
 
 setInterval(() => {
   const now = Date.now()
-  for (const [k, exp] of revoked) if (exp < now) revoked.delete(k)
+  let changed = false
+  for (const [k, exp] of revoked) {
+    if (exp < now) {
+      revoked.delete(k)
+      changed = true
+    }
+  }
+  if (changed) saveRevoked()
 }, 10 * 60 * 1000).unref()

@@ -215,20 +215,45 @@ export async function buildApp(opts = {}) {
   /*
    * L-02：全局安全响应头。
    *
-   * 只加**不改变行为**的两条：
-   *   · nosniff        —— 不让浏览器把 text/plain 猜成 HTML/JS（防上传文件被当页面执行）
-   *   · Referrer-Policy —— 跳出去时别把带 ?t= / 令牌的 URL 漏给第三方
+   *   · nosniff              —— 不让浏览器把 text/plain 猜成 HTML/JS（防上传文件被当页面执行）
+   *   · Referrer-Policy      —— 跳出去时别把带 ?t= / 令牌的 URL 漏给第三方
+   *   · Content-Security-Policy —— 限制脚本 / 样式 / 连接的来源
    *
-   * 没加 X-Frame-Options / 强 CSP：
-   *   · 系统里预览 iframe 是同源、投屏页也是同源，SAMEORIGIN 本可加，
-   *     但未来可能被别的页面嵌入（比如课程站点）—— 强加容易踩坑，先只做无副作用的。
-   *   · SPA 的 index.html 里有内联脚本（3 处），严格 CSP 会直接把它打挂；
-   *     要上 CSP 得先把内联脚本迁出去，是单独一项。
+   * CSP 的取舍（都是实测过才写下的）：
+   *   · script-src 还留着 'unsafe-inline'：代码练习的预览 iframe 是 srcdoc，
+   *     srcdoc 文档**继承父页面的 CSP**，而它的启动代码是内联的。
+   *     收掉 'unsafe-inline' 预览就白屏。内联脚本的 XSS 面主要靠 DOMPurify（M-05）挡。
+   *   · style-src 'unsafe-inline'：Vue 的 :style、打印页、mermaid 的 SVG 都写内联样式。
+   *   · 预览路由（/api/project-preview/）自己有 `sandbox allow-scripts` 的 CSP，
+   *     两条 CSP 同时生效会互相收紧（预览页在 opaque origin 里加载脚本）——
+   *     这里跳过它，别把学生作品弄白。
+   *   · frame-ancestors 'self' 已经表达了 X-Frame-Options 的意思，不重复设。
+   *   · connect-src 里放 ws: / wss:：课堂状态同步与投屏走 WebSocket。
    */
   app.addHook('onSend', async (req, reply, payload) => {
     try {
       if (!reply.getHeader('X-Content-Type-Options')) reply.header('X-Content-Type-Options', 'nosniff')
       if (!reply.getHeader('Referrer-Policy')) reply.header('Referrer-Policy', 'no-referrer')
+      const pathOnly = String(req.url || '').split('?')[0]
+      if (!/^\/api\/project-preview\//.test(pathOnly) && !reply.getHeader('Content-Security-Policy')) {
+        reply.header(
+          'Content-Security-Policy',
+          [
+            "default-src 'self'",
+            "script-src 'self' 'unsafe-inline'",
+            "style-src 'self' 'unsafe-inline'",
+            "img-src 'self' data: blob: https:",
+            "font-src 'self' data:",
+            "media-src 'self' blob:",
+            "connect-src 'self' ws: wss:",
+            "frame-src 'self' blob:",
+            "worker-src 'self' blob:",
+            "object-src 'none'",
+            "base-uri 'self'",
+            "frame-ancestors 'self'",
+          ].join('; ')
+        )
+      }
     } catch (e) {
       /* 加头失败不影响响应 */
     }
